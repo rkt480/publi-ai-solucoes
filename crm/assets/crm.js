@@ -1,9 +1,12 @@
 const cards = document.querySelectorAll(".kanban-card");
 const dropzones = document.querySelectorAll(".kanban-dropzone");
+const kanbanBoard = document.querySelector(".kanban-board");
 const detailButtons = document.querySelectorAll("[data-toggle-details]");
 const csrfToken = document.querySelector("meta[name='csrf-token']")?.content || "";
 
 let draggedCard = null;
+let boardScrollFrame = null;
+let boardScrollSpeed = 0;
 const modalOrigins = new WeakMap();
 
 function updateColumnCounts() {
@@ -39,6 +42,54 @@ async function persistLeadStatus(leadId, status) {
   }
 }
 
+function stopBoardAutoScroll() {
+  boardScrollSpeed = 0;
+
+  if (boardScrollFrame !== null) {
+    cancelAnimationFrame(boardScrollFrame);
+    boardScrollFrame = null;
+  }
+}
+
+function scrollBoardStep() {
+  if (!kanbanBoard || boardScrollSpeed === 0) {
+    stopBoardAutoScroll();
+    return;
+  }
+
+  kanbanBoard.scrollLeft += boardScrollSpeed;
+  boardScrollFrame = requestAnimationFrame(scrollBoardStep);
+}
+
+function updateBoardAutoScroll(clientX) {
+  if (!kanbanBoard || !draggedCard) {
+    stopBoardAutoScroll();
+    return;
+  }
+
+  const rect = kanbanBoard.getBoundingClientRect();
+  const edgeSize = Math.min(120, rect.width * 0.22);
+  const leftDistance = clientX - rect.left;
+  const rightDistance = rect.right - clientX;
+  const maxSpeed = 18;
+
+  if (leftDistance >= 0 && leftDistance < edgeSize) {
+    boardScrollSpeed = -Math.ceil(((edgeSize - leftDistance) / edgeSize) * maxSpeed);
+  } else if (rightDistance >= 0 && rightDistance < edgeSize) {
+    boardScrollSpeed = Math.ceil(((edgeSize - rightDistance) / edgeSize) * maxSpeed);
+  } else {
+    boardScrollSpeed = 0;
+  }
+
+  if (boardScrollSpeed !== 0 && boardScrollFrame === null) {
+    boardScrollFrame = requestAnimationFrame(scrollBoardStep);
+  }
+
+  if (boardScrollSpeed === 0) {
+    stopBoardAutoScroll();
+  }
+}
+
 cards.forEach((card) => {
   card.addEventListener("dragstart", () => {
     draggedCard = card;
@@ -48,12 +99,26 @@ cards.forEach((card) => {
   card.addEventListener("dragend", () => {
     card.classList.remove("is-dragging");
     draggedCard = null;
+    stopBoardAutoScroll();
   });
 });
+
+if (kanbanBoard) {
+  kanbanBoard.addEventListener("dragover", (event) => {
+    updateBoardAutoScroll(event.clientX);
+  });
+
+  kanbanBoard.addEventListener("dragleave", (event) => {
+    if (!kanbanBoard.contains(event.relatedTarget)) {
+      stopBoardAutoScroll();
+    }
+  });
+}
 
 dropzones.forEach((zone) => {
   zone.addEventListener("dragover", (event) => {
     event.preventDefault();
+    updateBoardAutoScroll(event.clientX);
     zone.classList.add("is-over");
   });
 
@@ -63,6 +128,7 @@ dropzones.forEach((zone) => {
 
   zone.addEventListener("drop", async () => {
     zone.classList.remove("is-over");
+    stopBoardAutoScroll();
 
     if (!draggedCard) {
       return;

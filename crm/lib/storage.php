@@ -76,12 +76,46 @@ function crm_read_leads(): array
     return $stmt->fetchAll();
 }
 
+function crm_normalize_lead_whatsapp(string $phone): string
+{
+    $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+    if ($digits === '') {
+        return '';
+    }
+
+    if (str_starts_with($digits, '55')) {
+        return $digits;
+    }
+
+    return '55' . $digits;
+}
+
+function crm_find_lead_by_whatsapp(string $whatsapp): ?array
+{
+    $normalized = crm_normalize_lead_whatsapp($whatsapp);
+
+    if ($normalized === '') {
+        return null;
+    }
+
+    $stmt = crm_db()->query('SELECT * FROM leads ORDER BY created_at DESC');
+
+    foreach ($stmt->fetchAll() as $lead) {
+        if (crm_normalize_lead_whatsapp((string) ($lead['whatsapp'] ?? '')) === $normalized) {
+            return $lead;
+        }
+    }
+
+    return null;
+}
+
 function crm_create_lead(array $payload): array
 {
     $lead = [
         'id' => bin2hex(random_bytes(8)),
         'name' => trim((string) ($payload['name'] ?? '')),
-        'whatsapp' => trim((string) ($payload['whatsapp'] ?? '')),
+        'whatsapp' => crm_normalize_lead_whatsapp((string) ($payload['whatsapp'] ?? '')),
         'company' => trim((string) ($payload['company'] ?? '')),
         'segment' => trim((string) ($payload['segment'] ?? '')),
         'advertises' => trim((string) ($payload['advertises'] ?? '')),
@@ -114,6 +148,52 @@ function crm_create_lead(array $payload): array
     $stmt->execute($lead);
 
     return $lead;
+}
+
+function crm_create_lead_once(array $payload): array
+{
+    $existingLead = crm_find_lead_by_whatsapp((string) ($payload['whatsapp'] ?? ''));
+
+    if ($existingLead !== null) {
+        return [
+            'lead' => $existingLead,
+            'created' => false,
+        ];
+    }
+
+    return [
+        'lead' => crm_create_lead($payload),
+        'created' => true,
+    ];
+}
+
+function crm_append_lead_note(string $id, string $note): bool
+{
+    $note = trim($note);
+
+    if ($note === '') {
+        return false;
+    }
+
+    $lead = crm_find_lead($id);
+
+    if ($lead === null) {
+        return false;
+    }
+
+    $existingNotes = trim((string) ($lead['notes'] ?? ''));
+    $notes = $existingNotes === '' ? $note : $existingNotes . "\n\n" . $note;
+
+    $stmt = crm_db()->prepare(
+        'UPDATE leads SET notes = :notes, updated_at = :updated_at WHERE id = :id'
+    );
+    $stmt->execute([
+        'id' => $id,
+        'notes' => $notes,
+        'updated_at' => date('Y-m-d H:i:s'),
+    ]);
+
+    return $stmt->rowCount() > 0;
 }
 
 function crm_update_lead(string $id, array $updates): bool

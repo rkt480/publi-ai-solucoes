@@ -23,17 +23,139 @@ function btzap_is_configured(): bool
 
 function btzap_normalize_phone(string $phone): string
 {
-    $digits = preg_replace('/\D+/', '', $phone) ?? '';
+    return crm_normalize_lead_whatsapp($phone);
+}
 
-    if ($digits === '') {
-        return '';
+function btzap_read_path(array $payload, array $path): mixed
+{
+    $value = $payload;
+
+    foreach ($path as $key) {
+        if (!is_array($value) || !array_key_exists($key, $value)) {
+            return null;
+        }
+
+        $value = $value[$key];
     }
 
-    if (str_starts_with($digits, '55')) {
-        return $digits;
+    return $value;
+}
+
+function btzap_first_payload_value(array $payload, array $paths): string
+{
+    foreach ($paths as $path) {
+        $value = btzap_read_path($payload, $path);
+
+        if (is_scalar($value)) {
+            $value = trim((string) $value);
+
+            if ($value !== '') {
+                return $value;
+            }
+        }
     }
 
-    return '55' . $digits;
+    return '';
+}
+
+function btzap_payload_is_from_me(array $payload): bool
+{
+    foreach ([['fromMe'], ['from_me'], ['message', 'fromMe'], ['data', 'fromMe'], ['key', 'fromMe'], ['data', 'key', 'fromMe']] as $path) {
+        $value = btzap_read_path($payload, $path);
+
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_scalar($value) && in_array(strtolower((string) $value), ['1', 'true', 'yes', 'sim'], true)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function btzap_extract_incoming_message(array $payload): array
+{
+    $number = btzap_first_payload_value($payload, [
+        ['number'],
+        ['phone'],
+        ['from'],
+        ['sender'],
+        ['remoteJid'],
+        ['contact', 'number'],
+        ['contact', 'phone'],
+        ['message', 'from'],
+        ['message', 'number'],
+        ['message', 'sender'],
+        ['message', 'remoteJid'],
+        ['data', 'number'],
+        ['data', 'phone'],
+        ['data', 'from'],
+        ['data', 'sender'],
+        ['data', 'remoteJid'],
+        ['data', 'key', 'remoteJid'],
+    ]);
+
+    $text = btzap_first_payload_value($payload, [
+        ['text'],
+        ['body'],
+        ['message'],
+        ['content'],
+        ['message', 'text'],
+        ['message', 'body'],
+        ['message', 'conversation'],
+        ['message', 'content'],
+        ['data', 'text'],
+        ['data', 'body'],
+        ['data', 'message'],
+        ['data', 'content'],
+        ['data', 'message', 'conversation'],
+        ['data', 'message', 'extendedTextMessage', 'text'],
+    ]);
+
+    $name = btzap_first_payload_value($payload, [
+        ['name'],
+        ['pushName'],
+        ['senderName'],
+        ['contact', 'name'],
+        ['message', 'pushName'],
+        ['message', 'senderName'],
+        ['data', 'name'],
+        ['data', 'pushName'],
+        ['data', 'senderName'],
+    ]);
+
+    return [
+        'raw_number' => $number,
+        'number' => btzap_normalize_phone($number),
+        'text' => $text,
+        'name' => $name,
+        'from_me' => btzap_payload_is_from_me($payload),
+        'is_group' => str_contains(strtolower($number), '@g.us'),
+    ];
+}
+
+function btzap_validate_incoming_webhook(array $payload): bool
+{
+    $config = btzap_config();
+    $secret = trim((string) ($config['incoming_webhook_secret'] ?? ''));
+
+    if ($secret === '' || $secret === 'COLE_UM_SEGREDO_FORTE_AQUI') {
+        return true;
+    }
+
+    $received = trim((string) ($_GET['token'] ?? ''));
+
+    if ($received === '') {
+        $received = trim((string) ($_SERVER['HTTP_X_BT_ZAP_TOKEN'] ?? $_SERVER['HTTP_X_WEBHOOK_TOKEN'] ?? ''));
+    }
+
+    if ($received === '') {
+        $received = trim((string) ($payload['token'] ?? $payload['secret'] ?? ''));
+    }
+
+    return hash_equals($secret, $received);
 }
 
 function btzap_render_message(array $lead): string

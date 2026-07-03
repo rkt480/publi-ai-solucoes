@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/lib/storage.php';
+require_once dirname(__DIR__) . '/lib/btzap.php';
+require_once dirname(__DIR__) . '/lib/meta-capi.php';
+
+header('Content-Type: application/json; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    echo json_encode(['ok' => false, 'error' => 'Método não permitido.']);
+    exit;
+}
+
+$payload = json_decode(file_get_contents('php://input') ?: '{}', true);
+
+if (!is_array($payload)) {
+    http_response_code(400);
+    echo json_encode(['ok' => false, 'error' => 'JSON inválido.']);
+    exit;
+}
+
+if (!btzap_validate_incoming_webhook($payload)) {
+    http_response_code(401);
+    echo json_encode(['ok' => false, 'error' => 'Webhook não autorizado.']);
+    exit;
+}
+
+$incoming = btzap_extract_incoming_message($payload);
+
+if (($incoming['from_me'] ?? false) === true) {
+    echo json_encode(['ok' => true, 'skipped' => true, 'reason' => 'Mensagem enviada pelo próprio número.']);
+    exit;
+}
+
+if (($incoming['is_group'] ?? false) === true) {
+    echo json_encode(['ok' => true, 'skipped' => true, 'reason' => 'Mensagem de grupo ignorada.']);
+    exit;
+}
+
+$whatsapp = (string) ($incoming['number'] ?? '');
+
+if ($whatsapp === '') {
+    http_response_code(422);
+    echo json_encode(['ok' => false, 'error' => 'Número do contato não encontrado no payload.']);
+    exit;
+}
+
+$message = trim((string) ($incoming['text'] ?? ''));
+$name = trim((string) ($incoming['name'] ?? ''));
+
+if ($name === '') {
+    $name = 'Contato WhatsApp ' . substr($whatsapp, -4);
+}
+
+$leadPayload = [
+    'name' => $name,
+    'whatsapp' => $whatsapp,
+    'company' => 'Não informado',
+    'segment' => 'WhatsApp',
+    'advertises' => 'whatsapp',
+    'message' => $message !== '' ? $message : 'Mensagem recebida pelo BTZap.',
+    'page' => 'BTZap',
+    'utm_source' => 'btzap',
+    'utm_medium' => 'whatsapp',
+    'utm_campaign' => 'mensagem_recebida',
+    'landing_path' => 'crm/api/btzap-webhook.php',
+];
+
+try {
+    $leadResult = crm_create_lead_once($leadPayload);
+    $lead = $leadResult['lead'];
+
+    if (($leadResult['created'] ?? false) === false && $message !== '') {
+        crm_append_lead_note(
+            (string) $lead['id'],
+            'Mensagem recebida pelo BTZap em ' . date('d/m/Y H:i') . ":\n" . $message
+        );
+    }
+} catch (Throwable $error) {
+    error_log('Erro webhook BTZap CRM: ' . $error->getMessage());
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'error' => 'Não foi possível processar a mensagem recebida.']);
+    exit;
+}
+
+$metaResult = ['ok' => true, 'skipped' => true, 'reason' => 'Lead já existe no CRM.'];
+$whatsappResult = ['ok' => true, 'skipped' => true, 'reason' => 'Notificação interna não repetida.'];
+
+if (($leadResult['created'] ?? false) === true) {
+    try {
+        $metaResult = meta_capi_send_lead_created($lead, $leadPayload);
+    } catch (Throwable $error) {
+        error_log('Erro Meta CAPI webhook BTZap Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
+        $metaResult = ['ok' => false, 'error' => 'Meta CAPI falhou.'];
+    }
+
+    try {
+        $whatsappResult = btzap_send_lead_notification($lead);
+    } catch (Throwable $error) {
+        crm_update_whatsapp_status((string) $lead['id'], 'falhou', 'Erro ao enviar WhatsApp: ' . $error->getMessage());
+        error_log('Erro notificação BTZap webhook Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
+        $whatsappResult = ['ok' => false, 'error' => 'Notificação interna falhou.'];
+    }
+}
+
+http_response_code(($leadResult['created'] ?? false) === true ? 201 : 200);
+echo json_encode([
+    'ok' => true,
+    'lead_id' => $lead['id'],
+    'created' => (bool) ($leadResult['created'] ?? false),
+    'whatsapp' => $whatsappResult,
+    'meta' => $metaResult,
+]);

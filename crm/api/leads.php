@@ -49,7 +49,8 @@ foreach ($required as $field) {
 crm_throttle_record('lead-submit', 'public-form', 600);
 
 try {
-    $lead = crm_create_lead($payload);
+    $leadResult = crm_create_lead_once($payload);
+    $lead = $leadResult['lead'];
 } catch (Throwable $error) {
     error_log('Erro ao salvar lead no CRM: ' . $error->getMessage());
     http_response_code(500);
@@ -60,21 +61,26 @@ try {
 $whatsappResult = ['ok' => false, 'error' => 'Notificação não executada.'];
 $metaResult = ['ok' => false, 'error' => 'Meta CAPI não executada.'];
 
-try {
-    $metaResult = meta_capi_send_lead_created($lead, $payload);
+if (($leadResult['created'] ?? false) === true) {
+    try {
+        $metaResult = meta_capi_send_lead_created($lead, $payload);
 
-    if (($metaResult['ok'] ?? false) !== true && ($metaResult['skipped'] ?? false) !== true) {
-        error_log('Erro Meta CAPI Lead ' . (string) $lead['id'] . ': ' . (string) ($metaResult['error'] ?? 'Erro desconhecido.'));
+        if (($metaResult['ok'] ?? false) !== true && ($metaResult['skipped'] ?? false) !== true) {
+            error_log('Erro Meta CAPI Lead ' . (string) $lead['id'] . ': ' . (string) ($metaResult['error'] ?? 'Erro desconhecido.'));
+        }
+    } catch (Throwable $error) {
+        error_log('Erro Meta CAPI Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
     }
-} catch (Throwable $error) {
-    error_log('Erro Meta CAPI Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
-}
 
-try {
-    $whatsappResult = btzap_send_lead_notification($lead);
-} catch (Throwable $error) {
-    crm_update_whatsapp_status((string) $lead['id'], 'falhou', 'Erro ao enviar WhatsApp: ' . $error->getMessage());
-    error_log('Erro BTZap no lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
+    try {
+        $whatsappResult = btzap_send_lead_notification($lead);
+    } catch (Throwable $error) {
+        crm_update_whatsapp_status((string) $lead['id'], 'falhou', 'Erro ao enviar WhatsApp: ' . $error->getMessage());
+        error_log('Erro BTZap no lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
+    }
+} else {
+    $whatsappResult = ['ok' => true, 'skipped' => true, 'reason' => 'Lead já existe no CRM.'];
+    $metaResult = ['ok' => true, 'skipped' => true, 'reason' => 'Lead já existe no CRM.'];
 }
 
 // Integração e-mail: disparar notificação aqui ou chamar uma automação externa.
@@ -84,6 +90,7 @@ http_response_code(201);
 echo json_encode([
     'ok' => true,
     'lead_id' => $lead['id'],
+    'created' => (bool) ($leadResult['created'] ?? false),
     'whatsapp' => $whatsappResult,
     'meta' => $metaResult,
 ]);

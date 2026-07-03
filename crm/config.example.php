@@ -21,6 +21,7 @@ return [
         'enabled' => false,
         'base_url' => 'https://server.btzap.com.br',
         'token' => 'COLE_SEU_TOKEN_AQUI',
+        'incoming_webhook_secret' => 'COLE_UM_SEGREDO_FORTE_AQUI',
         'typing_presence' => true,
         'typing_delay' => 30000,
         'delay' => 1200,

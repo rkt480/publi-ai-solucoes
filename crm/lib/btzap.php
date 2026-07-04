@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/storage.php';
 require_once __DIR__ . '/settings.php';
+require_once __DIR__ . '/lead-notification.php';
 
 function btzap_config(): array
 {
@@ -306,22 +307,7 @@ function btzap_render_message(array $lead): string
 function btzap_render_internal_notification(array $lead): string
 {
     $config = btzap_config();
-    $message = (string) ($config['internal_notification_message'] ?? '');
-
-    if ($message === '') {
-        $message = "Novo lead recebido:\n\nNome: {{name}}\nWhatsApp: {{whatsapp}}\nEmpresa: {{company}}\nSite/Landing: {{segment}}\nControle dos leads: {{advertises}}\nNecessidade: {{message}}";
-    }
-
-    $replacements = [
-        '{{name}}' => (string) ($lead['name'] ?? ''),
-        '{{whatsapp}}' => (string) ($lead['whatsapp'] ?? ''),
-        '{{company}}' => (string) ($lead['company'] ?? ''),
-        '{{segment}}' => (string) ($lead['segment'] ?? ''),
-        '{{advertises}}' => (string) ($lead['advertises'] ?? ''),
-        '{{message}}' => (string) ($lead['message'] ?? ''),
-    ];
-
-    return strtr($message, $replacements);
+    return crm_render_lead_notification($lead, (string) ($config['internal_notification_message'] ?? ''));
 }
 
 function btzap_render_custom_message(string $message, array $lead): string

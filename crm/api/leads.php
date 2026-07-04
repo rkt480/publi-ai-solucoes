@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/lib/storage.php';
 require_once dirname(__DIR__) . '/lib/btzap.php';
+require_once dirname(__DIR__) . '/lib/email.php';
 require_once dirname(__DIR__) . '/lib/meta-capi.php';
 require_once dirname(__DIR__) . '/lib/security.php';
 
@@ -59,6 +60,7 @@ try {
 }
 
 $whatsappResult = ['ok' => false, 'error' => 'Notificação não executada.'];
+$emailResult = ['ok' => false, 'error' => 'E-mail não executado.'];
 $metaResult = ['ok' => false, 'error' => 'Meta CAPI não executada.'];
 
 if (($leadResult['created'] ?? false) === true) {
@@ -78,12 +80,23 @@ if (($leadResult['created'] ?? false) === true) {
         crm_update_whatsapp_status((string) $lead['id'], 'falhou', 'Erro ao enviar WhatsApp: ' . $error->getMessage());
         error_log('Erro BTZap no lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
     }
+
+    try {
+        $emailResult = crm_send_lead_email_notification($lead);
+
+        if (($emailResult['ok'] ?? false) !== true && ($emailResult['skipped'] ?? false) !== true) {
+            error_log('Erro e-mail Lead ' . (string) $lead['id'] . ': ' . (string) ($emailResult['error'] ?? 'Erro desconhecido.'));
+        }
+    } catch (Throwable $error) {
+        $emailResult = ['ok' => false, 'error' => $error->getMessage()];
+        error_log('Erro e-mail Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
+    }
 } else {
     $whatsappResult = ['ok' => true, 'skipped' => true, 'reason' => 'Lead já existe no CRM.'];
+    $emailResult = ['ok' => true, 'skipped' => true, 'reason' => 'Lead já existe no CRM.'];
     $metaResult = ['ok' => true, 'skipped' => true, 'reason' => 'Lead já existe no CRM.'];
 }
 
-// Integração e-mail: disparar notificação aqui ou chamar uma automação externa.
 // Integração CRM externo: sincronizar este lead com HubSpot, Kommo, Pipedrive, Notion etc.
 
 http_response_code(201);
@@ -92,5 +105,6 @@ echo json_encode([
     'lead_id' => $lead['id'],
     'created' => (bool) ($leadResult['created'] ?? false),
     'whatsapp' => $whatsappResult,
+    'email' => $emailResult,
     'meta' => $metaResult,
 ]);

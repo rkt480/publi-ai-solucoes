@@ -49,6 +49,23 @@ function crm_whatsapp_number(): string
     return crm_normalize_whatsapp_number((string) ($settings['whatsapp_number'] ?? ''));
 }
 
+function crm_normalize_notification_email(string $email): string
+{
+    $normalized = trim($email);
+
+    if ($normalized === '') {
+        return '';
+    }
+
+    return filter_var($normalized, FILTER_VALIDATE_EMAIL) !== false ? $normalized : '';
+}
+
+function crm_notification_email(): string
+{
+    $settings = crm_read_settings();
+    return crm_normalize_notification_email((string) ($settings['notification_email'] ?? ''));
+}
+
 function crm_meta_capi_settings(): array
 {
     $settings = crm_read_settings();

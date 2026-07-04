@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/lib/storage.php';
 require_once dirname(__DIR__) . '/lib/btzap.php';
+require_once dirname(__DIR__) . '/lib/email.php';
 require_once dirname(__DIR__) . '/lib/meta-capi.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -113,6 +114,7 @@ try {
 
 $metaResult = ['ok' => true, 'skipped' => true, 'reason' => 'Lead já existe no CRM.'];
 $whatsappResult = ['ok' => true, 'skipped' => true, 'reason' => 'Notificação interna não repetida.'];
+$emailResult = ['ok' => true, 'skipped' => true, 'reason' => 'Notificação por e-mail não repetida.'];
 
 if (($leadResult['created'] ?? false) === true) {
     try {
@@ -129,6 +131,17 @@ if (($leadResult['created'] ?? false) === true) {
         error_log('Erro notificação BTZap webhook Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
         $whatsappResult = ['ok' => false, 'error' => 'Notificação interna falhou.'];
     }
+
+    try {
+        $emailResult = crm_send_lead_email_notification($lead);
+
+        if (($emailResult['ok'] ?? false) !== true && ($emailResult['skipped'] ?? false) !== true) {
+            error_log('Erro e-mail webhook BTZap Lead ' . (string) $lead['id'] . ': ' . (string) ($emailResult['error'] ?? 'Erro desconhecido.'));
+        }
+    } catch (Throwable $error) {
+        error_log('Erro e-mail webhook BTZap Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
+        $emailResult = ['ok' => false, 'error' => 'Notificação por e-mail falhou.'];
+    }
 }
 
 http_response_code(($leadResult['created'] ?? false) === true ? 201 : 200);
@@ -137,5 +150,6 @@ echo json_encode([
     'lead_id' => $lead['id'],
     'created' => (bool) ($leadResult['created'] ?? false),
     'whatsapp' => $whatsappResult,
+    'email' => $emailResult,
     'meta' => $metaResult,
 ]);

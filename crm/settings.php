@@ -11,12 +11,14 @@ $saved = ($_GET['saved'] ?? '') === '1';
 $error = '';
 $settings = crm_read_settings();
 $whatsappNumber = (string) ($settings['whatsapp_number'] ?? '');
+$notificationEmail = crm_notification_email();
 $metaSettings = crm_meta_capi_settings();
 $metaPixelId = $metaSettings['pixel_id'];
 $metaAccessToken = $metaSettings['access_token'];
 $metaTestEventCode = $metaSettings['test_event_code'];
 $googleTagManagerId = crm_google_tag_manager_id();
 $whatsappConfigured = $whatsappNumber !== '';
+$emailConfigured = $notificationEmail !== '';
 $metaConfigured = $metaPixelId !== '' && $metaAccessToken !== '';
 $gtmConfigured = $googleTagManagerId !== '';
 
@@ -25,6 +27,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (($_POST['settings_section'] ?? '') === 'whatsapp') {
         $settings['whatsapp_number'] = crm_normalize_whatsapp_number((string) ($_POST['whatsapp_number'] ?? ''));
+    }
+
+    if (($_POST['settings_section'] ?? '') === 'email') {
+        $rawEmail = trim((string) ($_POST['notification_email'] ?? ''));
+        $normalizedEmail = crm_normalize_notification_email($rawEmail);
+
+        if ($rawEmail !== '' && $normalizedEmail === '') {
+            $error = 'Informe um e-mail válido para receber as notificações.';
+        } else {
+            $settings['notification_email'] = $normalizedEmail;
+        }
     }
 
     if (($_POST['settings_section'] ?? '') === 'meta') {
@@ -37,9 +50,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $settings['google_tag_manager_id'] = crm_normalize_gtm_id((string) ($_POST['google_tag_manager_id'] ?? ''));
     }
 
-    crm_write_settings($settings);
-    header('Location: settings.php?saved=1');
-    exit;
+    if ($error === '') {
+        crm_write_settings($settings);
+        header('Location: settings.php?saved=1');
+        exit;
+    }
 }
 ?>
 <!doctype html>
@@ -76,6 +91,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           </div>
         </header>
 
+        <?php if ($saved): ?>
+          <div class="alert success">Configuração salva.</div>
+        <?php endif; ?>
+
+        <?php if ($error !== ''): ?>
+          <div class="alert"><?= htmlspecialchars($error) ?></div>
+        <?php endif; ?>
+
         <main class="dashboard automation-layout integrations-layout">
           <section class="automation-card integration-card">
             <header class="integration-card-header">
@@ -96,20 +119,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             </header>
             <p class="integration-description">Número que recebe a notificação interna quando um novo lead entra.</p>
 
-            <?php if ($saved): ?>
-              <div class="alert success">Configuração salva.</div>
-            <?php endif; ?>
-
-            <?php if ($error !== ''): ?>
-              <div class="alert"><?= htmlspecialchars($error) ?></div>
-            <?php endif; ?>
-
             <form class="flow-form" method="post">
               <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
               <input type="hidden" name="settings_section" value="whatsapp" />
               <label>
                 Número conectado
                 <input type="tel" name="whatsapp_number" value="<?= htmlspecialchars($whatsappNumber) ?>" placeholder="Ex: 5511999999999" />
+              </label>
+              <button class="integration-save" type="submit">
+                <span aria-hidden="true">✓</span>
+                Salvar configurações
+              </button>
+            </form>
+          </section>
+
+          <section class="automation-card integration-card">
+            <header class="integration-card-header">
+              <span class="integration-icon email-icon" aria-hidden="true">
+                <svg class="brand-logo" viewBox="0 0 48 48" focusable="false">
+                  <path fill="#0ea5e9" d="M8 14.5A4.5 4.5 0 0 1 12.5 10h23A4.5 4.5 0 0 1 40 14.5v19a4.5 4.5 0 0 1-4.5 4.5h-23A4.5 4.5 0 0 1 8 33.5v-19Z" />
+                  <path fill="#fff" d="M12.2 15.4c.5-.7 1.5-.8 2.2-.3L24 22.4l9.6-7.3c.7-.5 1.7-.4 2.2.3.5.7.4 1.7-.3 2.2l-10.6 8a1.6 1.6 0 0 1-1.9 0l-10.6-8a1.6 1.6 0 0 1-.3-2.2Z" />
+                  <path fill="#bae6fd" d="M13.1 31.4 20 24.9l2.2 1.7-7 6.6c-.6.6-1.6.6-2.2-.1-.6-.6-.6-1.6.1-2.2Zm19.7 1.8-7-6.6 2.2-1.7 6.9 6.5c.6.6.7 1.6.1 2.2-.6.6-1.6.7-2.2.1Z" />
+                </svg>
+              </span>
+              <div>
+                <p class="integration-kicker">Notificação</p>
+                <h2>E-mail</h2>
+              </div>
+              <span class="integration-status <?= $emailConfigured ? 'is-active' : '' ?>">
+                <?= $emailConfigured ? 'Configurado' : 'Inativo' ?>
+              </span>
+            </header>
+            <p class="integration-description">E-mail do cliente que também recebe a notificação quando um novo lead entra no CRM.</p>
+
+            <form class="flow-form" method="post">
+              <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+              <input type="hidden" name="settings_section" value="email" />
+              <label>
+                E-mail para notificação
+                <input type="email" name="notification_email" value="<?= htmlspecialchars($notificationEmail) ?>" placeholder="cliente@empresa.com.br" autocomplete="email" />
               </label>
               <button class="integration-save" type="submit">
                 <span aria-hidden="true">✓</span>

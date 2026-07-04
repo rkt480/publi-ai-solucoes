@@ -2,15 +2,32 @@
 
 declare(strict_types=1);
 
+function crm_format_lead_created_at(array $lead): string
+{
+    $createdAt = trim((string) ($lead['created_at'] ?? ''));
+    $timestamp = $createdAt !== '' ? strtotime($createdAt) : false;
+
+    return date('d/m/Y H:i', $timestamp !== false ? $timestamp : time());
+}
+
 function crm_render_lead_notification(array $lead, string $template = ''): string
 {
     $message = $template;
 
     if ($message === '') {
-        $message = "Novo lead recebido:\n\nNome: {{name}}\nWhatsApp: {{whatsapp}}\nEmpresa: {{company}}\nSite/Landing: {{segment}}\nControle dos leads: {{advertises}}\nNecessidade: {{message}}";
+        $message = "Novo lead recebido:\n\nData/Hora: {{created_at_br}}\nNome: {{name}}\nWhatsApp: {{whatsapp}}\nEmpresa: {{company}}\nSite/Landing: {{segment}}\nControle dos leads: {{advertises}}\nNecessidade: {{message}}";
+    } elseif (
+        !str_contains($message, '{{created_at}}')
+        && !str_contains($message, '{{created_at_br}}')
+        && !str_contains($message, '{{lead_created_at}}')
+    ) {
+        $message .= "\nData/Hora: {{created_at_br}}";
     }
 
     $replacements = [
+        '{{created_at}}' => (string) ($lead['created_at'] ?? ''),
+        '{{created_at_br}}' => crm_format_lead_created_at($lead),
+        '{{lead_created_at}}' => crm_format_lead_created_at($lead),
         '{{name}}' => (string) ($lead['name'] ?? ''),
         '{{whatsapp}}' => (string) ($lead['whatsapp'] ?? ''),
         '{{company}}' => (string) ($lead['company'] ?? ''),

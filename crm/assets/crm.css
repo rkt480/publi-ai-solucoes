@@ -247,6 +247,31 @@ button:hover,
   padding: 0 10px 46px;
 }
 
+.settings-layout {
+  display: grid;
+  width: min(1180px, 100%);
+  gap: 26px;
+}
+
+.settings-group {
+  display: grid;
+  gap: 14px;
+}
+
+.settings-group-header {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-group-header h2 {
+  margin: 0;
+  font-size: 1.18rem;
+  font-weight: 950;
+  letter-spacing: 0;
+}
+
 .metrics {
   display: grid;
   gap: 14px;
@@ -705,6 +730,8 @@ textarea:focus {
 }
 
 .integrations-layout {
+  display: grid;
+  gap: 16px;
   align-items: start;
 }
 
@@ -725,20 +752,25 @@ textarea:focus {
 
 .integration-card {
   display: grid;
-  gap: 18px;
+  gap: 16px;
+}
+
+.settings-layout .automation-card {
+  padding: 24px;
+  border-radius: 24px;
 }
 
 .integration-card-header {
   display: grid;
-  grid-template-columns: 52px 1fr auto;
-  gap: 14px;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
 }
 
 .integration-card-header h2 {
   margin: 0;
-  font-size: 1.3rem;
-  letter-spacing: -0.04em;
+  font-size: 1.16rem;
+  letter-spacing: 0;
 }
 
 .integration-kicker {
@@ -754,24 +786,24 @@ textarea:focus {
   margin: -4px 0 0;
   max-width: 58ch;
   color: #64748b;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   line-height: 1.5;
 }
 
 .integration-icon {
   display: grid;
-  width: 52px;
-  height: 52px;
+  width: 48px;
+  height: 48px;
   place-items: center;
-  border-radius: 18px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.86);
   border: 1px solid rgba(148, 163, 184, 0.16);
   box-shadow: 0 16px 28px rgba(15, 23, 42, 0.08);
 }
 
 .integration-icon svg {
-  width: 34px;
-  height: 34px;
+  width: 31px;
+  height: 31px;
 }
 
 .whatsapp-icon {
@@ -813,6 +845,8 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  width: 100%;
+  min-height: 42px;
 }
 
 .integration-save span {
@@ -831,7 +865,7 @@ textarea:focus {
 .flow-steps,
 .flow-list {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .flow-step {
@@ -1000,10 +1034,6 @@ textarea:focus {
 @media (min-width: 1180px) {
   .integrations-layout {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .integrations-layout .integration-card:nth-child(2) {
-    grid-column: span 1;
   }
 }
 

@@ -58,6 +58,51 @@ function btzap_first_payload_value(array $payload, array $paths): string
     return '';
 }
 
+function btzap_normalize_phone_candidate(string $phone): string
+{
+    $phone = preg_replace('/@.+$/', '', trim($phone)) ?? '';
+    $digits = preg_replace('/\D+/', '', $phone) ?? '';
+    $length = strlen($digits);
+
+    if ($length === 10 || $length === 11) {
+        return '55' . $digits;
+    }
+
+    if (($length === 12 || $length === 13) && str_starts_with($digits, '55')) {
+        return $digits;
+    }
+
+    return '';
+}
+
+function btzap_first_phone_payload_value(array $payload, array $paths): array
+{
+    foreach ($paths as $path) {
+        $value = btzap_read_path($payload, $path);
+
+        if (!is_scalar($value)) {
+            continue;
+        }
+
+        $raw = trim((string) $value);
+        $number = btzap_normalize_phone_candidate($raw);
+
+        if ($number !== '') {
+            return [
+                'raw' => $raw,
+                'number' => $number,
+                'is_group' => str_contains(strtolower($raw), '@g.us'),
+            ];
+        }
+    }
+
+    return [
+        'raw' => '',
+        'number' => '',
+        'is_group' => false,
+    ];
+}
+
 function btzap_payload_is_from_me(array $payload): bool
 {
     foreach ([['fromMe'], ['from_me'], ['message', 'fromMe'], ['data', 'fromMe'], ['key', 'fromMe'], ['data', 'key', 'fromMe']] as $path) {
@@ -77,24 +122,31 @@ function btzap_payload_is_from_me(array $payload): bool
 
 function btzap_extract_incoming_message(array $payload): array
 {
-    $number = btzap_first_payload_value($payload, [
+    $phone = btzap_first_phone_payload_value($payload, [
         ['number'],
         ['phone'],
-        ['from'],
-        ['sender'],
         ['remoteJid'],
         ['contact', 'number'],
         ['contact', 'phone'],
-        ['message', 'from'],
         ['message', 'number'],
-        ['message', 'sender'],
         ['message', 'remoteJid'],
         ['data', 'number'],
         ['data', 'phone'],
-        ['data', 'from'],
-        ['data', 'sender'],
         ['data', 'remoteJid'],
         ['data', 'key', 'remoteJid'],
+        ['data', 'message', 'key', 'remoteJid'],
+        ['data', 'message', 'sender'],
+        ['data', 'message', 'from'],
+        ['data', 'message', 'participant'],
+        ['key', 'remoteJid'],
+        ['sender'],
+        ['from'],
+        ['message', 'sender'],
+        ['message', 'from'],
+        ['participant'],
+        ['data', 'sender'],
+        ['data', 'from'],
+        ['data', 'participant'],
     ]);
 
     $text = btzap_first_payload_value($payload, [
@@ -127,12 +179,12 @@ function btzap_extract_incoming_message(array $payload): array
     ]);
 
     return [
-        'raw_number' => $number,
-        'number' => btzap_normalize_phone($number),
+        'raw_number' => $phone['raw'],
+        'number' => $phone['number'],
         'text' => $text,
         'name' => $name,
         'from_me' => btzap_payload_is_from_me($payload),
-        'is_group' => str_contains(strtolower($number), '@g.us'),
+        'is_group' => (bool) $phone['is_group'],
     ];
 }
 

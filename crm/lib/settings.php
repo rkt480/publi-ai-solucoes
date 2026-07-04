@@ -100,3 +100,56 @@ function crm_google_tag_manager_id(): string
     $settings = crm_read_settings();
     return crm_normalize_gtm_id((string) ($settings['google_tag_manager_id'] ?? ''));
 }
+
+function crm_google_calendar_redirect_uri(): string
+{
+    $settings = crm_read_settings();
+    $configured = trim((string) ($settings['google_calendar_redirect_uri'] ?? ''));
+
+    if ($configured !== '') {
+        return $configured;
+    }
+
+    $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+    $scheme = $https ? 'https' : 'http';
+    $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+
+    if ($host === '') {
+        return '';
+    }
+
+    return $scheme . '://' . $host . rtrim(dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/crm/settings.php')), '/') . '/google-calendar-callback.php';
+}
+
+function crm_google_calendar_settings(): array
+{
+    $settings = crm_read_settings();
+
+    return [
+        'client_id' => trim((string) ($settings['google_calendar_client_id'] ?? '')),
+        'client_secret' => trim((string) ($settings['google_calendar_client_secret'] ?? '')),
+        'redirect_uri' => crm_google_calendar_redirect_uri(),
+        'calendar_id' => trim((string) ($settings['google_calendar_id'] ?? 'primary')) ?: 'primary',
+        'access_token' => trim((string) ($settings['google_calendar_access_token'] ?? '')),
+        'refresh_token' => trim((string) ($settings['google_calendar_refresh_token'] ?? '')),
+        'token_expires_at' => (int) ($settings['google_calendar_token_expires_at'] ?? 0),
+        'connected_at' => trim((string) ($settings['google_calendar_connected_at'] ?? '')),
+    ];
+}
+
+function crm_google_calendar_is_configured(): bool
+{
+    $calendar = crm_google_calendar_settings();
+
+    return $calendar['client_id'] !== ''
+        && $calendar['client_secret'] !== ''
+        && $calendar['redirect_uri'] !== '';
+}
+
+function crm_google_calendar_is_connected(): bool
+{
+    $calendar = crm_google_calendar_settings();
+
+    return crm_google_calendar_is_configured()
+        && $calendar['refresh_token'] !== '';
+}

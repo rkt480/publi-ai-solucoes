@@ -8,6 +8,8 @@ require_once __DIR__ . '/lib/settings.php';
 crm_require_login();
 
 $saved = ($_GET['saved'] ?? '') === '1';
+$googleConnected = ($_GET['google_connected'] ?? '') === '1';
+$googleError = (string) ($_GET['google_error'] ?? '');
 $error = '';
 $settings = crm_read_settings();
 $whatsappNumber = (string) ($settings['whatsapp_number'] ?? '');
@@ -17,10 +19,20 @@ $metaPixelId = $metaSettings['pixel_id'];
 $metaAccessToken = $metaSettings['access_token'];
 $metaTestEventCode = $metaSettings['test_event_code'];
 $googleTagManagerId = crm_google_tag_manager_id();
+$googleCalendarSettings = crm_google_calendar_settings();
 $whatsappConfigured = $whatsappNumber !== '';
 $emailConfigured = $notificationEmail !== '';
 $metaConfigured = $metaPixelId !== '' && $metaAccessToken !== '';
 $gtmConfigured = $googleTagManagerId !== '';
+$googleCalendarConfigured = crm_google_calendar_is_configured();
+$googleCalendarConnected = crm_google_calendar_is_connected();
+$googleCalendarErrorMessages = [
+    'missing_config' => 'Informe o Client ID e o Client Secret antes de conectar o Google Agenda.',
+    'invalid_state' => 'A conexão com o Google expirou. Tente conectar novamente.',
+    'denied' => 'A conexão com o Google Agenda foi cancelada.',
+    'missing_code' => 'O Google não retornou o código de autorização.',
+    'token' => 'Não foi possível concluir a conexão com o Google Agenda.',
+];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     crm_require_valid_csrf();
@@ -50,6 +62,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $settings['google_tag_manager_id'] = crm_normalize_gtm_id((string) ($_POST['google_tag_manager_id'] ?? ''));
     }
 
+    if (($_POST['settings_section'] ?? '') === 'google_calendar') {
+        $settings['google_calendar_client_id'] = trim((string) ($_POST['google_calendar_client_id'] ?? ''));
+        $settings['google_calendar_redirect_uri'] = trim((string) ($_POST['google_calendar_redirect_uri'] ?? ''));
+        $settings['google_calendar_id'] = trim((string) ($_POST['google_calendar_id'] ?? 'primary')) ?: 'primary';
+
+        $clientSecret = trim((string) ($_POST['google_calendar_client_secret'] ?? ''));
+
+        if ($clientSecret !== '') {
+            $settings['google_calendar_client_secret'] = $clientSecret;
+        }
+    }
+
     if ($error === '') {
         crm_write_settings($settings);
         header('Location: settings.php?saved=1');
@@ -63,7 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Configurações | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260704-settings-layout" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260704-calendar" />
   </head>
   <body>
     <div class="app-shell">
@@ -95,8 +119,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <div class="alert success">Configuração salva.</div>
         <?php endif; ?>
 
+        <?php if ($googleConnected): ?>
+          <div class="alert success">Google Agenda conectado.</div>
+        <?php endif; ?>
+
         <?php if ($error !== ''): ?>
           <div class="alert"><?= htmlspecialchars($error) ?></div>
+        <?php endif; ?>
+
+        <?php if ($googleError !== ''): ?>
+          <div class="alert"><?= htmlspecialchars($googleCalendarErrorMessages[$googleError] ?? 'Erro ao conectar o Google Agenda.') ?></div>
         <?php endif; ?>
 
         <main class="dashboard settings-layout">
@@ -173,6 +205,77 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     Salvar configurações
                   </button>
                 </form>
+              </section>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <header class="settings-group-header">
+              <div>
+                <p class="eyebrow">Agenda</p>
+                <h2>Agenda e tarefas</h2>
+              </div>
+            </header>
+
+            <div class="integrations-layout">
+              <section class="automation-card integration-card">
+                <header class="integration-card-header">
+                  <span class="integration-icon calendar-icon" aria-hidden="true">
+                    <svg class="brand-logo" viewBox="0 0 48 48" focusable="false">
+                      <path fill="#1a73e8" d="M12 8h24a4 4 0 0 1 4 4v24a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4V12a4 4 0 0 1 4-4Z" />
+                      <path fill="#fff" d="M14 18h20v16H14V18Z" />
+                      <path fill="#34a853" d="M14 18h20v4H14v-4Z" />
+                      <path fill="#fbbc04" d="M18 25h5v5h-5v-5Z" />
+                      <path fill="#ea4335" d="M25 25h5v5h-5v-5Z" />
+                      <path fill="#fff" d="M16 7h3v6h-3V7Zm13 0h3v6h-3V7Z" />
+                    </svg>
+                  </span>
+                  <div>
+                    <p class="integration-kicker">Google</p>
+                    <h2>Google Agenda</h2>
+                  </div>
+                  <span class="integration-status <?= $googleCalendarConnected ? 'is-active' : '' ?>">
+                    <?= $googleCalendarConnected ? 'Conectado' : ($googleCalendarConfigured ? 'Configurado' : 'Inativo') ?>
+                  </span>
+                </header>
+                <p class="integration-description">Conecta o CRM ao Google Agenda para criar agendamentos a partir do card do lead.</p>
+
+                <form class="flow-form" method="post">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="google_calendar" />
+                  <label>
+                    Client ID
+                    <input type="text" name="google_calendar_client_id" value="<?= htmlspecialchars($googleCalendarSettings['client_id']) ?>" placeholder="Cole o client_id do JSON" autocomplete="off" />
+                  </label>
+                  <label>
+                    Client Secret
+                    <input type="password" name="google_calendar_client_secret" value="" placeholder="<?= $googleCalendarSettings['client_secret'] !== '' ? 'Segredo salvo. Preencha só para trocar.' : 'Cole o client_secret do JSON' ?>" autocomplete="off" />
+                  </label>
+                  <label>
+                    URI de redirecionamento
+                    <input type="url" name="google_calendar_redirect_uri" value="<?= htmlspecialchars($googleCalendarSettings['redirect_uri']) ?>" autocomplete="off" />
+                  </label>
+                  <label>
+                    Agenda
+                    <input type="text" name="google_calendar_id" value="<?= htmlspecialchars($googleCalendarSettings['calendar_id']) ?>" placeholder="primary" autocomplete="off" />
+                  </label>
+                  <button class="integration-save" type="submit">
+                    <span aria-hidden="true">✓</span>
+                    Salvar configurações
+                  </button>
+                </form>
+
+                <div class="integration-actions">
+                  <?php if ($googleCalendarConfigured): ?>
+                    <a class="integration-connect" href="google-calendar-connect.php">Conectar Google Agenda</a>
+                  <?php endif; ?>
+                  <?php if ($googleCalendarConnected): ?>
+                    <form method="post" action="google-calendar-disconnect.php">
+                      <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                      <button class="secondary-action" type="submit">Desconectar</button>
+                    </form>
+                  <?php endif; ?>
+                </div>
               </section>
             </div>
           </section>

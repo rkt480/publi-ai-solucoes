@@ -4,12 +4,23 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
+require_once __DIR__ . '/lib/settings.php';
 
 crm_require_login();
 
 $config = crm_config();
 $leads = crm_read_leads();
 $followupFlows = crm_read_followup_flows(true);
+$googleCalendarConnected = crm_google_calendar_is_connected();
+$scheduled = ($_GET['scheduled'] ?? '') === '1';
+$calendarError = (string) ($_GET['calendar_error'] ?? '');
+$calendarErrorMessages = [
+    'not_connected' => 'Conecte o Google Agenda nas configurações antes de criar agendamentos.',
+    'lead_not_found' => 'Lead não encontrado para criar agendamento.',
+    'invalid_datetime' => 'Informe uma data e horário válidos para o agendamento.',
+    'invalid_email' => 'Informe um e-mail de convidado válido.',
+    'create_failed' => 'Não foi possível criar o evento no Google Agenda.',
+];
 $statusLabels = [
     'novo' => 'Novo',
     'contatado' => 'Contatado',
@@ -81,7 +92,7 @@ function lead_whatsapp_status_label(array $lead): string
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>CRM de Leads | <?= htmlspecialchars((string) $config['company_name']) ?></title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260704-settings-layout" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260704-calendar" />
   </head>
   <body>
     <div class="app-shell">
@@ -114,6 +125,14 @@ function lead_whatsapp_status_label(array $lead): string
         </header>
 
     <main class="dashboard">
+      <?php if ($scheduled): ?>
+        <div class="alert success">Agendamento criado no Google Agenda.</div>
+      <?php endif; ?>
+
+      <?php if ($calendarError !== ''): ?>
+        <div class="alert"><?= htmlspecialchars($calendarErrorMessages[$calendarError] ?? 'Erro ao criar agendamento.') ?></div>
+      <?php endif; ?>
+
       <section class="metrics">
         <article>
           <span>Total</span>
@@ -199,6 +218,7 @@ function lead_whatsapp_status_label(array $lead): string
                             <button type="button" data-lead-tab="origem">Origem e UTM</button>
                             <button type="button" data-lead-tab="observacoes">Observações</button>
                             <button type="button" data-lead-tab="followup">Follow-up</button>
+                            <button type="button" data-lead-tab="agenda">Agenda</button>
                           </aside>
 
                           <section class="lead-modal-content">
@@ -316,6 +336,53 @@ function lead_whatsapp_status_label(array $lead): string
                         </label>
                         <button type="submit">Aplicar follow-up</button>
                       </form>
+                            </div>
+
+                            <div class="lead-tab-panel" data-lead-panel="agenda" hidden>
+                              <h3>Agendamento</h3>
+                              <?php if (!$googleCalendarConnected): ?>
+                                <p class="message error-message">Google Agenda ainda não conectado. Vá em Configurações para conectar antes de criar agendamentos.</p>
+                              <?php else: ?>
+                                <form class="update-form schedule-form" method="post" action="schedule-lead.php">
+                                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                                  <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
+                                  <label class="field-wide">
+                                    Título
+                                    <input type="text" name="title" value="<?= htmlspecialchars('Reunião com ' . (string) ($lead['name'] ?? 'lead')) ?>" />
+                                  </label>
+                                  <label>
+                                    Data
+                                    <input type="date" name="event_date" value="<?= htmlspecialchars(date('Y-m-d')) ?>" required />
+                                  </label>
+                                  <label>
+                                    Horário
+                                    <input type="time" name="event_time" value="<?= htmlspecialchars(date('H:i', strtotime('+1 hour'))) ?>" required />
+                                  </label>
+                                  <label>
+                                    Duração
+                                    <select name="duration_minutes">
+                                      <option value="30">30 minutos</option>
+                                      <option value="45">45 minutos</option>
+                                      <option value="60" selected>1 hora</option>
+                                      <option value="90">1h30</option>
+                                      <option value="120">2 horas</option>
+                                    </select>
+                                  </label>
+                                  <label>
+                                    E-mail do convidado
+                                    <input type="email" name="attendee_email" placeholder="cliente@email.com" autocomplete="email" />
+                                  </label>
+                                  <label class="field-wide">
+                                    Observações
+                                    <textarea name="notes" rows="3" placeholder="Assunto da reunião, proposta, próximos passos..."></textarea>
+                                  </label>
+                                  <label class="checkbox-field field-wide">
+                                    <input type="checkbox" name="send_updates" value="1" checked />
+                                    Enviar convite/notificação pelo Google Agenda
+                                  </label>
+                                  <button type="submit">Criar agendamento</button>
+                                </form>
+                              <?php endif; ?>
                             </div>
                           </section>
                         </div>

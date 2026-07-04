@@ -673,6 +673,29 @@ dd {
   gap: 12px;
 }
 
+.schedule-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.schedule-form .field-wide,
+.schedule-form button[type="submit"] {
+  grid-column: 1 / -1;
+}
+
+.checkbox-field {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  color: #334155;
+  font-size: 0.9rem;
+  font-weight: 850;
+}
+
+.checkbox-field input {
+  width: 18px;
+  min-height: 18px;
+  accent-color: var(--blue);
+}
+
 .kanban-card .update-form {
   margin-top: 14px;
 }
@@ -822,6 +845,10 @@ textarea:focus {
   box-shadow: 0 16px 28px rgba(14, 165, 233, 0.16);
 }
 
+.calendar-icon {
+  box-shadow: 0 16px 28px rgba(26, 115, 232, 0.16);
+}
+
 .integration-status {
   min-width: 86px;
   padding: 8px 10px;
@@ -847,6 +874,26 @@ textarea:focus {
   gap: 8px;
   width: 100%;
   min-height: 42px;
+}
+
+.integration-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.integration-connect {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 16px;
+  color: #fff;
+  background: #111827;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 950;
 }
 
 .integration-save span {
@@ -1119,6 +1166,10 @@ textarea:focus {
 }
 
 @media (max-width: 620px) {
+  .schedule-form {
+    grid-template-columns: 1fr;
+  }
+
   .integration-card-header {
     grid-template-columns: 46px 1fr;
   }

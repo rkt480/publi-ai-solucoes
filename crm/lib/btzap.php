@@ -103,6 +103,85 @@ function btzap_first_phone_payload_value(array $payload, array $paths): array
     ];
 }
 
+function btzap_phone_field_score(string $key, string $raw): int
+{
+    $key = strtolower($key);
+    $raw = strtolower($raw);
+    $score = 0;
+
+    if (str_contains($raw, '@s.whatsapp.net')) {
+        $score += 100;
+    }
+
+    if (str_contains($raw, '@c.us')) {
+        $score += 90;
+    }
+
+    foreach (['number', 'phone', 'whatsapp', 'remotejid', 'sender', 'from', 'participant'] as $hint) {
+        if (str_contains($key, $hint)) {
+            $score += 20;
+            break;
+        }
+    }
+
+    return $score;
+}
+
+function btzap_collect_phone_candidates(mixed $value, string $key = ''): array
+{
+    $candidates = [];
+
+    if (is_array($value)) {
+        foreach ($value as $childKey => $childValue) {
+            $childKey = is_scalar($childKey) ? (string) $childKey : '';
+            array_push($candidates, ...btzap_collect_phone_candidates($childValue, $childKey));
+        }
+
+        return $candidates;
+    }
+
+    if (!is_scalar($value)) {
+        return [];
+    }
+
+    $raw = trim((string) $value);
+    $number = btzap_normalize_phone_candidate($raw);
+
+    if ($number === '') {
+        return [];
+    }
+
+    return [[
+        'raw' => $raw,
+        'number' => $number,
+        'is_group' => str_contains(strtolower($raw), '@g.us'),
+        'score' => btzap_phone_field_score($key, $raw),
+    ]];
+}
+
+function btzap_find_phone_payload_value(array $payload, array $paths): array
+{
+    $phone = btzap_first_phone_payload_value($payload, $paths);
+
+    if ($phone['number'] !== '') {
+        return $phone;
+    }
+
+    $candidates = btzap_collect_phone_candidates($payload);
+
+    if (count($candidates) === 0) {
+        return $phone;
+    }
+
+    usort($candidates, fn(array $a, array $b): int => ($b['score'] <=> $a['score']));
+
+    return [
+        'raw' => (string) $candidates[0]['raw'],
+        'number' => (string) $candidates[0]['number'],
+        'is_group' => (bool) $candidates[0]['is_group'],
+    ];
+}
+
 function btzap_payload_is_from_me(array $payload): bool
 {
     foreach ([['fromMe'], ['from_me'], ['message', 'fromMe'], ['data', 'fromMe'], ['key', 'fromMe'], ['data', 'key', 'fromMe']] as $path) {
@@ -122,7 +201,7 @@ function btzap_payload_is_from_me(array $payload): bool
 
 function btzap_extract_incoming_message(array $payload): array
 {
-    $phone = btzap_first_phone_payload_value($payload, [
+    $phone = btzap_find_phone_payload_value($payload, [
         ['number'],
         ['phone'],
         ['remoteJid'],

@@ -31,6 +31,25 @@ if (!btzap_validate_incoming_webhook($payload)) {
 
 $incoming = btzap_extract_incoming_message($payload);
 
+function btzap_webhook_log(string $message, array $context = []): void
+{
+    $dir = dirname(__DIR__) . '/data';
+
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+    }
+
+    $line = json_encode([
+        'at' => date('Y-m-d H:i:s'),
+        'message' => $message,
+        'context' => $context,
+    ], JSON_UNESCAPED_UNICODE);
+
+    if ($line !== false) {
+        @file_put_contents($dir . '/btzap-webhook.log', $line . PHP_EOL, FILE_APPEND | LOCK_EX);
+    }
+}
+
 if (($incoming['from_me'] ?? false) === true) {
     echo json_encode(['ok' => true, 'skipped' => true, 'reason' => 'Mensagem enviada pelo próprio número.']);
     exit;
@@ -44,6 +63,11 @@ if (($incoming['is_group'] ?? false) === true) {
 $whatsapp = (string) ($incoming['number'] ?? '');
 
 if ($whatsapp === '') {
+    btzap_webhook_log('Número do contato não encontrado.', [
+        'incoming' => $incoming,
+        'payload' => $payload,
+    ]);
+
     http_response_code(422);
     echo json_encode(['ok' => false, 'error' => 'Número do contato não encontrado no payload.']);
     exit;

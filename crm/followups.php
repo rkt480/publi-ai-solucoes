@@ -36,7 +36,7 @@ function human_delay(int $minutes): string
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>Fluxos de Follow-up | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260701-compact-headers" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260704-settings-layout" />
   </head>
   <body>
     <div class="app-shell">

@@ -26,14 +26,42 @@ function crm_db(): PDO
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
 
-    if (($config['auto_migrate'] ?? false) === true) {
-        crm_ensure_lead_tracking_columns($pdo);
-    }
+    crm_ensure_crm_schema($pdo);
 
     return $pdo;
 }
 
-function crm_ensure_lead_tracking_columns(PDO $pdo): void
+function crm_table_exists(PDO $pdo, string $table): bool
+{
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*)
+        FROM INFORMATION_SCHEMA.TABLES
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = :table_name'
+    );
+    $stmt->execute(['table_name' => $table]);
+
+    return (int) $stmt->fetchColumn() > 0;
+}
+
+function crm_column_exists(PDO $pdo, string $table, string $column): bool
+{
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*)
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = :table_name
+          AND COLUMN_NAME = :column_name'
+    );
+    $stmt->execute([
+        'table_name' => $table,
+        'column_name' => $column,
+    ]);
+
+    return (int) $stmt->fetchColumn() > 0;
+}
+
+function crm_ensure_crm_schema(PDO $pdo): void
 {
     static $checked = false;
 
@@ -41,6 +69,30 @@ function crm_ensure_lead_tracking_columns(PDO $pdo): void
         return;
     }
 
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS kanban_columns (
+            status VARCHAR(80) PRIMARY KEY,
+            label VARCHAR(120) NOT NULL,
+            position INT NOT NULL DEFAULT 0,
+            is_system TINYINT(1) NOT NULL DEFAULT 0,
+            active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+
+    crm_seed_default_kanban_columns($pdo);
+
+    if (crm_table_exists($pdo, 'leads')) {
+        crm_ensure_lead_columns($pdo);
+        crm_ensure_flexible_lead_status($pdo);
+    }
+
+    $checked = true;
+}
+
+function crm_ensure_lead_columns(PDO $pdo): void
+{
     $columns = [
         'utm_source' => 'VARCHAR(120) NULL AFTER page',
         'utm_medium' => 'VARCHAR(120) NULL AFTER utm_source',
@@ -49,25 +101,260 @@ function crm_ensure_lead_tracking_columns(PDO $pdo): void
         'utm_term' => 'VARCHAR(180) NULL AFTER utm_content',
         'referrer' => 'TEXT NULL AFTER utm_term',
         'landing_path' => 'TEXT NULL AFTER referrer',
+        'tags' => 'TEXT NULL AFTER notes',
     ];
 
-    $stmt = $pdo->prepare(
-        'SELECT COUNT(*)
-        FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE()
-          AND TABLE_NAME = "leads"
-          AND COLUMN_NAME = :column_name'
-    );
-
     foreach ($columns as $column => $definition) {
-        $stmt->execute(['column_name' => $column]);
-
-        if ((int) $stmt->fetchColumn() === 0) {
+        if (!crm_column_exists($pdo, 'leads', $column)) {
             $pdo->exec(sprintf('ALTER TABLE leads ADD COLUMN %s %s', $column, $definition));
         }
     }
+}
 
-    $checked = true;
+function crm_ensure_flexible_lead_status(PDO $pdo): void
+{
+    $stmt = $pdo->prepare(
+        'SELECT DATA_TYPE
+        FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = "leads"
+          AND COLUMN_NAME = "status"
+        LIMIT 1'
+    );
+    $stmt->execute();
+
+    if ((string) $stmt->fetchColumn() !== 'varchar') {
+        $pdo->exec('ALTER TABLE leads MODIFY COLUMN status VARCHAR(80) NOT NULL DEFAULT "novo"');
+    }
+}
+
+function crm_default_kanban_columns(): array
+{
+    return [
+        ['status' => 'novo', 'label' => 'Novo', 'position' => 10],
+        ['status' => 'contatado', 'label' => 'Contatado', 'position' => 20],
+        ['status' => 'followup', 'label' => 'Follow-up', 'position' => 30],
+        ['status' => 'proposta', 'label' => 'Proposta enviada', 'position' => 40],
+        ['status' => 'fechado', 'label' => 'Fechado', 'position' => 50],
+        ['status' => 'perdido', 'label' => 'Perdido', 'position' => 60],
+    ];
+}
+
+function crm_seed_default_kanban_columns(PDO $pdo): void
+{
+    $stmt = $pdo->prepare(
+        'INSERT INTO kanban_columns (status, label, position, is_system, active, created_at, updated_at)
+        VALUES (:status, :label, :position, 1, 1, :created_at, :updated_at)
+        ON DUPLICATE KEY UPDATE
+            label = IF(label = "", VALUES(label), label),
+            position = IF(position = 0, VALUES(position), position),
+            active = 1,
+            updated_at = VALUES(updated_at)'
+    );
+
+    foreach (crm_default_kanban_columns() as $column) {
+        $stmt->execute([
+            'status' => $column['status'],
+            'label' => $column['label'],
+            'position' => $column['position'],
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+    }
+}
+
+function crm_read_kanban_columns(bool $onlyActive = true): array
+{
+    $sql = 'SELECT * FROM kanban_columns';
+
+    if ($onlyActive) {
+        $sql .= ' WHERE active = 1';
+    }
+
+    $sql .= ' ORDER BY position ASC, created_at ASC';
+
+    return crm_db()->query($sql)->fetchAll();
+}
+
+function crm_kanban_status_exists(string $status): bool
+{
+    $stmt = crm_db()->prepare('SELECT COUNT(*) FROM kanban_columns WHERE status = :status AND active = 1');
+    $stmt->execute(['status' => $status]);
+
+    return (int) $stmt->fetchColumn() > 0;
+}
+
+function crm_slugify_status(string $label): string
+{
+    $label = trim($label);
+    $ascii = function_exists('iconv') ? (string) iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $label) : $label;
+    $slug = strtolower((string) preg_replace('/[^a-zA-Z0-9]+/', '-', $ascii));
+    $slug = trim($slug, '-');
+
+    return $slug !== '' ? substr($slug, 0, 56) : 'coluna';
+}
+
+function crm_create_kanban_column(string $label): ?string
+{
+    $label = trim($label);
+
+    if ($label === '') {
+        return null;
+    }
+
+    $baseStatus = crm_slugify_status($label);
+    $status = $baseStatus;
+    $suffix = 2;
+
+    $exists = crm_db()->prepare('SELECT COUNT(*) FROM kanban_columns WHERE status = :status');
+
+    while (true) {
+        $exists->execute(['status' => $status]);
+
+        if ((int) $exists->fetchColumn() === 0) {
+            break;
+        }
+
+        $status = substr($baseStatus, 0, 52) . '-' . $suffix;
+        $suffix++;
+    }
+
+    $position = (int) crm_db()->query('SELECT COALESCE(MAX(position), 0) + 10 FROM kanban_columns')->fetchColumn();
+    $stmt = crm_db()->prepare(
+        'INSERT INTO kanban_columns (status, label, position, is_system, active, created_at, updated_at)
+        VALUES (:status, :label, :position, 0, 1, :created_at, :updated_at)'
+    );
+    $stmt->execute([
+        'status' => $status,
+        'label' => $label,
+        'position' => $position,
+        'created_at' => date('Y-m-d H:i:s'),
+        'updated_at' => date('Y-m-d H:i:s'),
+    ]);
+
+    return $status;
+}
+
+function crm_update_kanban_columns(array $columns, array $removeStatuses = []): void
+{
+    $db = crm_db();
+    $update = $db->prepare(
+        'UPDATE kanban_columns
+        SET label = :label,
+            position = :position,
+            updated_at = :updated_at
+        WHERE status = :status'
+    );
+    $position = 10;
+
+    foreach ($columns as $column) {
+        $status = trim((string) ($column['status'] ?? ''));
+        $label = trim((string) ($column['label'] ?? ''));
+
+        if ($status === '' || $label === '') {
+            continue;
+        }
+
+        $update->execute([
+            'status' => $status,
+            'label' => $label,
+            'position' => $position,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        $position += 10;
+    }
+
+    foreach ($removeStatuses as $status) {
+        crm_archive_kanban_column((string) $status);
+    }
+}
+
+function crm_archive_kanban_column(string $status): bool
+{
+    $status = trim($status);
+
+    if ($status === '' || $status === 'novo') {
+        return false;
+    }
+
+    $stmt = crm_db()->prepare('SELECT is_system FROM kanban_columns WHERE status = :status LIMIT 1');
+    $stmt->execute(['status' => $status]);
+    $column = $stmt->fetch();
+
+    if (!is_array($column) || (int) ($column['is_system'] ?? 0) === 1) {
+        return false;
+    }
+
+    $moveLeads = crm_db()->prepare('UPDATE leads SET status = "novo", updated_at = :updated_at WHERE status = :status');
+    $moveLeads->execute([
+        'status' => $status,
+        'updated_at' => date('Y-m-d H:i:s'),
+    ]);
+
+    $archive = crm_db()->prepare('UPDATE kanban_columns SET active = 0, updated_at = :updated_at WHERE status = :status');
+    $archive->execute([
+        'status' => $status,
+        'updated_at' => date('Y-m-d H:i:s'),
+    ]);
+
+    return $archive->rowCount() > 0;
+}
+
+function crm_decode_lead_tags(array $lead): array
+{
+    $raw = trim((string) ($lead['tags'] ?? ''));
+
+    if ($raw === '') {
+        return [];
+    }
+
+    $decoded = json_decode($raw, true);
+
+    if (is_array($decoded)) {
+        return array_values(array_filter(array_map('strval', $decoded), static fn(string $tag): bool => trim($tag) !== ''));
+    }
+
+    return crm_parse_tags($raw);
+}
+
+function crm_parse_tags(string $tags): array
+{
+    $parts = preg_split('/[,;\n]+/', $tags) ?: [];
+    $normalized = [];
+
+    foreach ($parts as $part) {
+        $tag = trim((string) $part);
+
+        if ($tag === '') {
+            continue;
+        }
+
+        $key = function_exists('mb_strtolower') ? mb_strtolower($tag, 'UTF-8') : strtolower($tag);
+        $normalized[$key] = substr($tag, 0, 40);
+    }
+
+    return array_values($normalized);
+}
+
+function crm_encode_tags(string $tags): string
+{
+    return json_encode(crm_parse_tags($tags), JSON_UNESCAPED_UNICODE) ?: '[]';
+}
+
+function crm_read_available_tags(array $leads): array
+{
+    $tags = [];
+
+    foreach ($leads as $lead) {
+        foreach (crm_decode_lead_tags($lead) as $tag) {
+            $key = function_exists('mb_strtolower') ? mb_strtolower($tag, 'UTF-8') : strtolower($tag);
+            $tags[$key] = $tag;
+        }
+    }
+
+    natcasesort($tags);
+
+    return array_values($tags);
 }
 
 function crm_read_leads(): array
@@ -128,8 +415,11 @@ function crm_create_lead(array $payload): array
         'utm_term' => trim((string) ($payload['utm_term'] ?? '')),
         'referrer' => trim((string) ($payload['referrer'] ?? '')),
         'landing_path' => trim((string) ($payload['landing_path'] ?? '')),
-        'status' => 'novo',
+        'status' => crm_kanban_status_exists(trim((string) ($payload['status'] ?? '')))
+            ? trim((string) ($payload['status'] ?? ''))
+            : 'novo',
         'notes' => '',
+        'tags' => crm_encode_tags((string) ($payload['tags'] ?? '')),
         'whatsapp_status' => 'pendente',
         'whatsapp_sent_at' => null,
         'whatsapp_error' => null,
@@ -141,9 +431,9 @@ function crm_create_lead(array $payload): array
 
     $stmt = crm_db()->prepare(
         'INSERT INTO leads
-        (id, name, whatsapp, company, segment, advertises, message, page, utm_source, utm_medium, utm_campaign, utm_content, utm_term, referrer, landing_path, status, notes, whatsapp_status, whatsapp_sent_at, whatsapp_error, followup_flow_id, followup_started_at, created_at, updated_at)
+        (id, name, whatsapp, company, segment, advertises, message, page, utm_source, utm_medium, utm_campaign, utm_content, utm_term, referrer, landing_path, status, notes, tags, whatsapp_status, whatsapp_sent_at, whatsapp_error, followup_flow_id, followup_started_at, created_at, updated_at)
         VALUES
-        (:id, :name, :whatsapp, :company, :segment, :advertises, :message, :page, :utm_source, :utm_medium, :utm_campaign, :utm_content, :utm_term, :referrer, :landing_path, :status, :notes, :whatsapp_status, :whatsapp_sent_at, :whatsapp_error, :followup_flow_id, :followup_started_at, :created_at, :updated_at)'
+        (:id, :name, :whatsapp, :company, :segment, :advertises, :message, :page, :utm_source, :utm_medium, :utm_campaign, :utm_content, :utm_term, :referrer, :landing_path, :status, :notes, :tags, :whatsapp_status, :whatsapp_sent_at, :whatsapp_error, :followup_flow_id, :followup_started_at, :created_at, :updated_at)'
     );
     $stmt->execute($lead);
 
@@ -198,37 +488,34 @@ function crm_append_lead_note(string $id, string $note): bool
 
 function crm_update_lead(string $id, array $updates): bool
 {
-    $allowedStatuses = ['novo', 'contatado', 'followup', 'proposta', 'fechado', 'perdido'];
     $status = trim((string) ($updates['status'] ?? 'novo'));
 
-    if (!in_array($status, $allowedStatuses, true)) {
+    if (!crm_kanban_status_exists($status)) {
         $status = 'novo';
     }
 
-    $notes = trim((string) ($updates['notes'] ?? ''));
-
-    if (!array_key_exists('notes', $updates)) {
-        $stmt = crm_db()->prepare(
-            'UPDATE leads SET status = :status, updated_at = :updated_at WHERE id = :id'
-        );
-        $stmt->execute([
-            'id' => $id,
-            'status' => $status,
-            'updated_at' => date('Y-m-d H:i:s'),
-        ]);
-
-        return $stmt->rowCount() > 0;
-    }
-
-    $stmt = crm_db()->prepare(
-        'UPDATE leads SET status = :status, notes = :notes, updated_at = :updated_at WHERE id = :id'
-    );
-    $stmt->execute([
+    $fields = [
+        'status = :status',
+        'updated_at = :updated_at',
+    ];
+    $params = [
         'id' => $id,
         'status' => $status,
-        'notes' => $notes,
         'updated_at' => date('Y-m-d H:i:s'),
-    ]);
+    ];
+
+    if (array_key_exists('notes', $updates)) {
+        $fields[] = 'notes = :notes';
+        $params['notes'] = trim((string) ($updates['notes'] ?? ''));
+    }
+
+    if (array_key_exists('tags', $updates)) {
+        $fields[] = 'tags = :tags';
+        $params['tags'] = crm_encode_tags((string) ($updates['tags'] ?? ''));
+    }
+
+    $stmt = crm_db()->prepare('UPDATE leads SET ' . implode(', ', $fields) . ' WHERE id = :id');
+    $stmt->execute($params);
 
     return $stmt->rowCount() > 0;
 }

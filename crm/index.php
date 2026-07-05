@@ -10,6 +10,7 @@ crm_require_login();
 
 $config = crm_config();
 $leads = crm_read_leads();
+$kanbanColumns = crm_read_kanban_columns();
 $followupFlows = crm_read_followup_flows(true);
 $googleCalendarConnected = crm_google_calendar_is_connected();
 $scheduled = ($_GET['scheduled'] ?? '') === '1';
@@ -21,17 +22,54 @@ $calendarErrorMessages = [
     'invalid_email' => 'Informe um e-mail de convidado válido.',
     'create_failed' => 'Não foi possível criar o evento no Google Agenda.',
 ];
-$statusLabels = [
-    'novo' => 'Novo',
-    'contatado' => 'Contatado',
-    'followup' => 'Follow-up',
-    'proposta' => 'Proposta enviada',
-    'fechado' => 'Fechado',
-    'perdido' => 'Perdido',
-];
+$statusLabels = [];
+
+foreach ($kanbanColumns as $column) {
+    $statusLabels[(string) $column['status']] = (string) $column['label'];
+}
+
+$availableTags = crm_read_available_tags($leads);
+$filterQuery = trim((string) ($_GET['q'] ?? ''));
+$filterStatus = trim((string) ($_GET['status'] ?? ''));
+$filterTag = trim((string) ($_GET['tag'] ?? ''));
+$filteredLeads = array_values(array_filter($leads, function (array $lead) use ($filterQuery, $filterStatus, $filterTag): bool {
+    if ($filterStatus !== '' && (string) ($lead['status'] ?? '') !== $filterStatus) {
+        return false;
+    }
+
+    if ($filterTag !== '') {
+        $tagKeys = array_map(
+            static fn(string $tag): string => function_exists('mb_strtolower') ? mb_strtolower($tag, 'UTF-8') : strtolower($tag),
+            crm_decode_lead_tags($lead)
+        );
+        $filterTagKey = function_exists('mb_strtolower') ? mb_strtolower($filterTag, 'UTF-8') : strtolower($filterTag);
+
+        if (!in_array($filterTagKey, $tagKeys, true)) {
+            return false;
+        }
+    }
+
+    if ($filterQuery === '') {
+        return true;
+    }
+
+    $haystack = implode(' ', [
+        $lead['name'] ?? '',
+        $lead['company'] ?? '',
+        $lead['whatsapp'] ?? '',
+        $lead['message'] ?? '',
+        $lead['notes'] ?? '',
+        implode(' ', crm_decode_lead_tags($lead)),
+    ]);
+    $haystack = function_exists('mb_strtolower') ? mb_strtolower($haystack, 'UTF-8') : strtolower($haystack);
+    $needle = function_exists('mb_strtolower') ? mb_strtolower($filterQuery, 'UTF-8') : strtolower($filterQuery);
+
+    return str_contains($haystack, $needle);
+}));
+$filtersActive = $filterQuery !== '' || $filterStatus !== '' || $filterTag !== '';
 $leadsByStatus = array_fill_keys(array_keys($statusLabels), []);
 
-foreach ($leads as $lead) {
+foreach ($filteredLeads as $lead) {
     $status = (string) ($lead['status'] ?? 'novo');
 
     if (!isset($leadsByStatus[$status])) {
@@ -92,7 +130,7 @@ function lead_whatsapp_status_label(array $lead): string
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>CRM de Leads | <?= htmlspecialchars((string) $config['company_name']) ?></title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260704-calendar" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260704-tag-suggestions" />
   </head>
   <body>
     <div class="app-shell">
@@ -120,6 +158,9 @@ function lead_whatsapp_status_label(array $lead): string
           </div>
           <nav>
             <a href="followups.php">Criar fluxo</a>
+            <button type="button" data-open-dialog="contact">Criar contato</button>
+            <button type="button" class="<?= $filtersActive ? 'is-active' : '' ?>" data-open-dialog="filters">Filtrar</button>
+            <button type="button" data-open-dialog="kanban">Editar kanban</button>
             <a href="export.php">Exportar CSV</a>
           </nav>
         </header>
@@ -131,6 +172,154 @@ function lead_whatsapp_status_label(array $lead): string
 
       <?php if ($calendarError !== ''): ?>
         <div class="alert"><?= htmlspecialchars($calendarErrorMessages[$calendarError] ?? 'Erro ao criar agendamento.') ?></div>
+      <?php endif; ?>
+
+      <div class="utility-dialog" data-dialog="contact" hidden>
+        <div class="utility-dialog-card">
+          <header class="utility-dialog-header">
+            <div>
+              <p class="eyebrow">Novo contato</p>
+              <h2>Criar contato</h2>
+            </div>
+            <button class="modal-close" type="button" data-close-dialog>×</button>
+          </header>
+          <form class="utility-form" method="post" action="create-lead.php">
+            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+            <label>
+              Nome
+              <input type="text" name="name" autocomplete="name" required />
+            </label>
+            <label>
+              WhatsApp
+              <input type="tel" name="whatsapp" autocomplete="tel" placeholder="55DDDNUMERO" />
+            </label>
+            <label>
+              Empresa
+              <input type="text" name="company" autocomplete="organization" />
+            </label>
+            <label>
+              Coluna
+              <select name="status">
+                <?php foreach ($statusLabels as $status => $label): ?>
+                  <option value="<?= htmlspecialchars($status) ?>"><?= htmlspecialchars($label) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </label>
+            <label>
+              Site ou landing page
+              <input type="text" name="segment" />
+            </label>
+            <div class="tag-field">
+              <label>
+                Tags
+                <input type="text" name="tags" placeholder="quente, proposta, indicação" data-tags-input />
+              </label>
+              <span class="tag-preview" data-tags-preview hidden></span>
+              <?php if (count($availableTags) > 0): ?>
+                <div class="tag-suggestions" aria-label="Tags salvas">
+                  <span>Tags salvas</span>
+                  <div>
+                    <?php foreach ($availableTags as $tag): ?>
+                      <button type="button" class="tag-option" data-tag-option="<?= htmlspecialchars($tag) ?>"><?= htmlspecialchars($tag) ?></button>
+                    <?php endforeach; ?>
+                  </div>
+                </div>
+              <?php endif; ?>
+            </div>
+            <label class="field-wide">
+              Observação inicial
+              <textarea name="message" rows="3"></textarea>
+            </label>
+            <button type="submit">Criar contato</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="utility-dialog" data-dialog="filters" hidden>
+        <div class="utility-dialog-card">
+          <header class="utility-dialog-header">
+            <div>
+              <p class="eyebrow">Busca</p>
+              <h2>Filtrar leads</h2>
+            </div>
+            <button class="modal-close" type="button" data-close-dialog>×</button>
+          </header>
+          <form class="utility-form" method="get" action="index.php">
+            <label class="field-wide">
+              Buscar
+              <input type="search" name="q" value="<?= htmlspecialchars($filterQuery) ?>" placeholder="Nome, empresa, telefone, tag ou observação" />
+            </label>
+            <label>
+              Coluna
+              <select name="status">
+                <option value="">Todas</option>
+                <?php foreach ($statusLabels as $status => $label): ?>
+                  <option value="<?= htmlspecialchars($status) ?>" <?= $filterStatus === $status ? 'selected' : '' ?>><?= htmlspecialchars($label) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </label>
+            <label>
+              Tag
+              <select name="tag">
+                <option value="">Todas</option>
+                <?php foreach ($availableTags as $tag): ?>
+                  <option value="<?= htmlspecialchars($tag) ?>" <?= $filterTag === $tag ? 'selected' : '' ?>><?= htmlspecialchars($tag) ?></option>
+                <?php endforeach; ?>
+              </select>
+            </label>
+            <div class="form-actions field-wide">
+              <button type="submit">Aplicar filtro</button>
+              <a class="secondary-action" href="index.php">Limpar</a>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="utility-dialog" data-dialog="kanban" hidden>
+        <div class="utility-dialog-card utility-dialog-wide">
+          <header class="utility-dialog-header">
+            <div>
+              <p class="eyebrow">Funil comercial</p>
+              <h2>Editar kanban</h2>
+            </div>
+            <button class="modal-close" type="button" data-close-dialog>×</button>
+          </header>
+          <form class="kanban-form" method="post" action="save-kanban.php">
+            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+            <div class="kanban-edit-list">
+              <?php foreach ($kanbanColumns as $index => $column): ?>
+                <div class="kanban-edit-row">
+                  <input type="hidden" name="columns[<?= (int) $index ?>][status]" value="<?= htmlspecialchars((string) $column['status']) ?>" />
+                  <label>
+                    Nome da coluna
+                    <input type="text" name="columns[<?= (int) $index ?>][label]" value="<?= htmlspecialchars((string) $column['label']) ?>" required />
+                  </label>
+                  <span><?= htmlspecialchars((string) $column['status']) ?></span>
+                  <?php if ((int) ($column['is_system'] ?? 0) === 0): ?>
+                    <label class="checkbox-field remove-column">
+                      <input type="checkbox" name="remove_status[]" value="<?= htmlspecialchars((string) $column['status']) ?>" />
+                      Remover
+                    </label>
+                  <?php else: ?>
+                    <span class="system-column">Padrão</span>
+                  <?php endif; ?>
+                </div>
+              <?php endforeach; ?>
+            </div>
+            <label>
+              Nova coluna
+              <input type="text" name="new_column_label" placeholder="Ex: Negociação" />
+            </label>
+            <button type="submit">Salvar kanban</button>
+          </form>
+        </div>
+      </div>
+
+      <?php if ($filtersActive): ?>
+        <div class="filter-summary">
+          Mostrando <?= count($filteredLeads) ?> de <?= count($leads) ?> leads
+          <a href="index.php">limpar filtro</a>
+        </div>
       <?php endif; ?>
 
       <section class="metrics">
@@ -157,6 +346,11 @@ function lead_whatsapp_status_label(array $lead): string
           <h2>Nenhum lead recebido ainda</h2>
           <p>Quando alguém preencher o formulário da landing page, o cadastro aparecerá aqui.</p>
         </section>
+      <?php elseif (count($filteredLeads) === 0): ?>
+        <section class="empty-state">
+          <h2>Nenhum lead encontrado</h2>
+          <p>Ajuste os filtros para visualizar outros contatos do CRM.</p>
+        </section>
       <?php else: ?>
         <section class="kanban-board" aria-label="Funil comercial em Kanban">
           <?php foreach ($statusLabels as $status => $label): ?>
@@ -170,6 +364,7 @@ function lead_whatsapp_status_label(array $lead): string
 
               <div class="kanban-dropzone" data-status="<?= htmlspecialchars($status) ?>">
                 <?php foreach ($leadsByStatus[$status] as $lead): ?>
+                  <?php $leadTags = crm_decode_lead_tags($lead); ?>
                   <article
                     class="lead-card kanban-card"
                     draggable="true"
@@ -183,6 +378,14 @@ function lead_whatsapp_status_label(array $lead): string
                     </div>
 
                     <p class="message source-preview">Fonte: <?= htmlspecialchars(lead_origin_summary($lead)) ?></p>
+
+                    <?php if (count($leadTags) > 0): ?>
+                      <div class="lead-tags">
+                        <?php foreach ($leadTags as $tag): ?>
+                          <span><?= htmlspecialchars($tag) ?></span>
+                        <?php endforeach; ?>
+                      </div>
+                    <?php endif; ?>
 
                     <div class="lead-actions">
                       <button class="details-toggle" type="button" data-toggle-details>Detalhes</button>
@@ -207,6 +410,13 @@ function lead_whatsapp_status_label(array $lead): string
                             <p class="eyebrow">Detalhes do lead</p>
                             <h2><?= htmlspecialchars((string) ($lead['name'] ?? 'Sem nome')) ?> | <?= htmlspecialchars((string) ($lead['company'] ?? 'Empresa não informada')) ?></h2>
                             <span><?= htmlspecialchars(lead_answer($lead, 'message')) ?> · <?= htmlspecialchars(lead_origin_summary($lead)) ?></span>
+                            <?php if (count($leadTags) > 0): ?>
+                              <div class="lead-tags lead-modal-tags">
+                                <?php foreach ($leadTags as $tag): ?>
+                                  <span><?= htmlspecialchars($tag) ?></span>
+                                <?php endforeach; ?>
+                              </div>
+                            <?php endif; ?>
                           </div>
                           <button class="modal-close details-toggle" type="button" data-toggle-details>×</button>
                         </header>
@@ -311,10 +521,15 @@ function lead_whatsapp_status_label(array $lead): string
                         <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
                         <input type="hidden" name="status" value="<?= htmlspecialchars($status) ?>" />
                         <label>
+                          Tags do lead
+                          <input type="text" name="tags" value="<?= htmlspecialchars(implode(', ', $leadTags)) ?>" placeholder="quente, proposta, indicação" data-tags-input />
+                          <span class="tag-preview" data-tags-preview hidden></span>
+                        </label>
+                        <label>
                           Observações comerciais
                           <textarea name="notes" rows="3" placeholder="Ex: pediu orçamento, retornar amanhã, perfil bom..."><?= htmlspecialchars((string) ($lead['notes'] ?? '')) ?></textarea>
                         </label>
-                        <button type="submit">Salvar observação</button>
+                        <button type="submit">Salvar detalhes</button>
                       </form>
                             </div>
 
@@ -398,6 +613,6 @@ function lead_whatsapp_status_label(array $lead): string
     </main>
       </div>
     </div>
-    <script src="./assets/crm.js?v=20260702-kanban-scroll"></script>
+    <script src="./assets/crm.js?v=20260704-tag-suggestions"></script>
   </body>
 </html>

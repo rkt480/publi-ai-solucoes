@@ -14,8 +14,9 @@ CREATE TABLE IF NOT EXISTS leads (
   utm_term VARCHAR(180) NULL,
   referrer TEXT NULL,
   landing_path TEXT NULL,
-  status ENUM('novo', 'contatado', 'followup', 'proposta', 'fechado', 'perdido') NOT NULL DEFAULT 'novo',
+  status VARCHAR(80) NOT NULL DEFAULT 'novo',
   notes TEXT NULL,
+  tags TEXT NULL,
   whatsapp_status VARCHAR(30) NOT NULL DEFAULT 'pendente',
   whatsapp_sent_at DATETIME NULL,
   whatsapp_error TEXT NULL,
@@ -26,6 +27,30 @@ CREATE TABLE IF NOT EXISTS leads (
 ) ENGINE=InnoDB
   DEFAULT CHARSET=utf8mb4
   COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS kanban_columns (
+  status VARCHAR(80) PRIMARY KEY,
+  label VARCHAR(120) NOT NULL,
+  position INT NOT NULL DEFAULT 0,
+  is_system TINYINT(1) NOT NULL DEFAULT 0,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO kanban_columns (status, label, position, is_system, active, created_at, updated_at)
+VALUES
+  ('novo', 'Novo', 10, 1, 1, NOW(), NOW()),
+  ('contatado', 'Contatado', 20, 1, 1, NOW(), NOW()),
+  ('followup', 'Follow-up', 30, 1, 1, NOW(), NOW()),
+  ('proposta', 'Proposta enviada', 40, 1, 1, NOW(), NOW()),
+  ('fechado', 'Fechado', 50, 1, 1, NOW(), NOW()),
+  ('perdido', 'Perdido', 60, 1, 1, NOW(), NOW())
+ON DUPLICATE KEY UPDATE
+  label = VALUES(label),
+  position = VALUES(position),
+  active = 1,
+  updated_at = VALUES(updated_at);
 
 CREATE TABLE IF NOT EXISTS followup_flows (
   id INT AUTO_INCREMENT PRIMARY KEY,

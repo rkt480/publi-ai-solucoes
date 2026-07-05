@@ -2,6 +2,7 @@ const cards = document.querySelectorAll(".kanban-card");
 const dropzones = document.querySelectorAll(".kanban-dropzone");
 const kanbanBoard = document.querySelector(".kanban-board");
 const detailButtons = document.querySelectorAll("[data-toggle-details]");
+const dialogButtons = document.querySelectorAll("[data-open-dialog]");
 const csrfToken = document.querySelector("meta[name='csrf-token']")?.content || "";
 
 let draggedCard = null;
@@ -187,6 +188,7 @@ function closeLeadModal(panel) {
 }
 
 function openLeadModal(card, panel, button) {
+  closeUtilityDialogs();
   document.querySelectorAll(".lead-details-panel:not([hidden])").forEach(closeLeadModal);
 
   modalOrigins.set(panel, card);
@@ -195,6 +197,7 @@ function openLeadModal(card, panel, button) {
   card.classList.add("has-open-modal");
   document.body.classList.add("modal-open");
   button.textContent = "Ocultar";
+  renderTagPreviews(panel);
 }
 
 detailButtons.forEach((button) => {
@@ -221,6 +224,122 @@ detailButtons.forEach((button) => {
   });
 });
 
+function closeUtilityDialogs() {
+  document.querySelectorAll(".utility-dialog:not([hidden])").forEach((dialog) => {
+    dialog.hidden = true;
+  });
+
+  if (document.querySelectorAll(".lead-details-panel:not([hidden])").length === 0) {
+    document.body.classList.remove("modal-open");
+  }
+}
+
+dialogButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    const dialogName = button.dataset.openDialog;
+    const dialog = dialogName ? document.querySelector(`.utility-dialog[data-dialog="${dialogName}"]`) : null;
+
+    if (!dialog) {
+      return;
+    }
+
+    document.querySelectorAll(".lead-details-panel:not([hidden])").forEach((panel) => {
+      closeLeadModal(panel);
+    });
+    closeUtilityDialogs();
+    dialog.hidden = false;
+    document.body.classList.add("modal-open");
+    renderTagPreviews(dialog);
+
+    const firstField = dialog.querySelector("input, select, textarea, button[type='submit']");
+
+    if (firstField) {
+      firstField.focus();
+    }
+  });
+});
+
+function parseTagInput(value) {
+  const uniqueTags = new Map();
+
+  value.split(/[,;\n]+/).forEach((part) => {
+    const tag = part.trim();
+
+    if (!tag) {
+      return;
+    }
+
+    uniqueTags.set(tag.toLocaleLowerCase("pt-BR"), tag.slice(0, 40));
+  });
+
+  return Array.from(uniqueTags.values());
+}
+
+function renderTagPreview(input) {
+  const tagField = input.closest(".tag-field") || input.parentElement;
+  const preview = tagField?.querySelector("[data-tags-preview]");
+
+  if (!preview) {
+    return;
+  }
+
+  const tags = parseTagInput(input.value);
+  preview.innerHTML = "";
+  preview.hidden = tags.length === 0;
+
+  tags.forEach((tag) => {
+    const chip = document.createElement("span");
+    chip.textContent = tag;
+    preview.appendChild(chip);
+  });
+}
+
+function renderTagPreviews(scope = document) {
+  scope.querySelectorAll("[data-tags-input]").forEach(renderTagPreview);
+}
+
+document.querySelectorAll("[data-tags-input]").forEach((input) => {
+  renderTagPreview(input);
+  input.addEventListener("input", () => {
+    renderTagPreview(input);
+  });
+});
+
+document.querySelectorAll("[data-tag-option]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const tag = button.dataset.tagOption || "";
+    const tagField = button.closest(".tag-field");
+    const input = tagField?.querySelector("[data-tags-input]");
+
+    if (!tag || !input) {
+      return;
+    }
+
+    const tags = parseTagInput(input.value);
+    const alreadyExists = tags.some((item) => item.toLocaleLowerCase("pt-BR") === tag.toLocaleLowerCase("pt-BR"));
+
+    if (!alreadyExists) {
+      tags.push(tag);
+      input.value = tags.join(", ");
+    }
+
+    renderTagPreview(input);
+    input.focus();
+  });
+});
+
+document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+  button.addEventListener("click", closeUtilityDialogs);
+});
+
+document.querySelectorAll(".utility-dialog").forEach((dialog) => {
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) {
+      closeUtilityDialogs();
+    }
+  });
+});
+
 document.querySelectorAll(".lead-details-panel").forEach((panel) => {
   panel.addEventListener("click", (event) => {
     if (event.target !== panel) {
@@ -239,6 +358,7 @@ document.addEventListener("keydown", (event) => {
   document.querySelectorAll(".lead-details-panel:not([hidden])").forEach((panel) => {
     closeLeadModal(panel);
   });
+  closeUtilityDialogs();
 });
 
 document.querySelectorAll(".lead-modal-tabs [data-lead-tab]").forEach((tabButton) => {

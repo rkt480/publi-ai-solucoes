@@ -18,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (crm_update_lead($id, [
         'status' => $status,
         'notes' => $_POST['notes'] ?? '',
+        'tags' => $_POST['tags'] ?? '',
     ]) && is_array($leadBeforeUpdate) && (string) ($leadBeforeUpdate['status'] ?? '') !== $status) {
         try {
             $leadBeforeUpdate['status'] = $status;

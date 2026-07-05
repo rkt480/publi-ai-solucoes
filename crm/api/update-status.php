@@ -29,9 +29,8 @@ if (!is_array($payload)) {
 
 $id = trim((string) ($payload['id'] ?? ''));
 $status = trim((string) ($payload['status'] ?? ''));
-$allowedStatuses = ['novo', 'contatado', 'followup', 'proposta', 'fechado', 'perdido'];
 
-if ($id === '' || !in_array($status, $allowedStatuses, true)) {
+if ($id === '' || !crm_kanban_status_exists($status)) {
     http_response_code(422);
     echo json_encode(['ok' => false, 'error' => 'Dados inválidos.']);
     exit;

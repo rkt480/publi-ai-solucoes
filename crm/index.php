@@ -115,7 +115,7 @@ function lead_whatsapp_status_label(array $lead): string
         'notifica_enviada' => 'Notificação interna enviada',
         'notifica_falhou' => 'Notificação interna falhou',
         'notifica_sem_numero' => 'Número interno não configurado',
-        'nao_configurado' => 'BTZap não configurado',
+        'nao_configurado' => 'WhatsApp não configurado',
         'falhou' => 'Falhou',
         'enviado' => 'Mensagem enviada',
     ];

@@ -1,0 +1,151 @@
+:root {
+  --ink: #0d1117;
+  --graphite: #2b2f36;
+  --paper: #fbfbf8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #111;
+  font-family: "Exo 2", "Avenir Next", "Montserrat", "Segoe UI", Arial, sans-serif;
+}
+
+.board {
+  min-height: 100vh;
+  display: grid;
+  place-items: start;
+  padding: 32px;
+}
+
+.post {
+  position: relative;
+  overflow: hidden;
+  width: 1080px;
+  height: 1350px;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at 50% 44%, rgba(13, 17, 23, 0.035), transparent 34%),
+    linear-gradient(180deg, #fff 0%, var(--paper) 100%);
+}
+
+.post::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.42;
+  background-image:
+    radial-gradient(rgba(13, 17, 23, 0.22) 0.7px, transparent 0.8px),
+    radial-gradient(rgba(13, 17, 23, 0.14) 0.8px, transparent 0.9px);
+  background-position: 9px 11px, 35px 42px;
+  background-size: 31px 37px, 53px 59px;
+}
+
+.post::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(90deg, rgba(13, 17, 23, 0.045), transparent 19%, transparent 82%, rgba(13, 17, 23, 0.04)),
+    linear-gradient(180deg, transparent 0%, rgba(13, 17, 23, 0.018) 100%);
+  pointer-events: none;
+}
+
+.category {
+  position: absolute;
+  z-index: 3;
+  top: 122px;
+  left: 50%;
+  margin: 0;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.quote {
+  position: absolute;
+  z-index: 2;
+  color: #000;
+  font-size: 172px;
+  font-weight: 900;
+  line-height: 0.7;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.quote-open {
+  top: 90px;
+  left: 100px;
+}
+
+.quote-close {
+  right: 106px;
+  bottom: 110px;
+}
+
+.content {
+  position: absolute;
+  z-index: 2;
+  left: 58px;
+  right: 58px;
+  top: 412px;
+  text-align: center;
+}
+
+h1 {
+  max-width: 964px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 76px;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.12;
+  text-transform: uppercase;
+}
+
+h1 .heavy {
+  font-weight: 900;
+}
+
+h1 .circled {
+  position: relative;
+  display: inline-block;
+}
+
+h1 .circled::before,
+h1 .circled::after {
+  content: "";
+  position: absolute;
+  left: -0.14em;
+  right: -0.14em;
+  top: 52%;
+  height: 0.88em;
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  transform: translateY(-50%) rotate(-5deg);
+}
+
+h1 .circled::after {
+  left: -0.1em;
+  right: -0.18em;
+  border-color: rgba(13, 17, 23, 0.54);
+  transform: translateY(-51%) rotate(4deg);
+}
+
+.support {
+  width: 760px;
+  margin: 72px auto 0;
+  color: var(--graphite);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.34;
+  text-transform: none;
+}
+

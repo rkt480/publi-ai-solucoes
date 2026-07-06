@@ -1,0 +1,35 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/btzap.php';
+require_once __DIR__ . '/meta-whatsapp.php';
+require_once __DIR__ . '/settings.php';
+
+function crm_whatsapp_provider_label(?string $provider = null): string
+{
+    $provider = $provider ?? crm_whatsapp_provider();
+
+    return match ($provider) {
+        'meta_cloud' => 'Meta Cloud API',
+        default => 'BTZap',
+    };
+}
+
+function crm_whatsapp_send_lead_notification(array $lead): array
+{
+    if (crm_whatsapp_provider() === 'meta_cloud') {
+        return meta_whatsapp_send_lead_notification($lead);
+    }
+
+    return btzap_send_lead_notification($lead);
+}
+
+function crm_whatsapp_send_followup(array $queueItem): array
+{
+    if (crm_whatsapp_provider() === 'meta_cloud') {
+        return meta_whatsapp_send_followup($queueItem);
+    }
+
+    return btzap_send_followup($queueItem);
+}

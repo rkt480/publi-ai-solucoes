@@ -13,19 +13,26 @@ $googleError = (string) ($_GET['google_error'] ?? '');
 $error = '';
 $settings = crm_read_settings();
 $whatsappNumber = (string) ($settings['whatsapp_number'] ?? '');
+$whatsappProvider = crm_whatsapp_provider();
 $notificationEmail = crm_notification_email();
 $metaSettings = crm_meta_capi_settings();
 $metaPixelId = $metaSettings['pixel_id'];
 $metaAccessToken = $metaSettings['access_token'];
 $metaTestEventCode = $metaSettings['test_event_code'];
+$metaWhatsAppSettings = crm_meta_whatsapp_settings();
 $googleTagManagerId = crm_google_tag_manager_id();
 $googleCalendarSettings = crm_google_calendar_settings();
-$whatsappConfigured = $whatsappNumber !== '';
+$metaWhatsAppConfigured = crm_meta_whatsapp_is_configured();
+$whatsappConfigured = $whatsappNumber !== '' && ($whatsappProvider !== 'meta_cloud' || $metaWhatsAppConfigured);
 $emailConfigured = $notificationEmail !== '';
 $metaConfigured = $metaPixelId !== '' && $metaAccessToken !== '';
 $gtmConfigured = $googleTagManagerId !== '';
 $googleCalendarConfigured = crm_google_calendar_is_configured();
 $googleCalendarConnected = crm_google_calendar_is_connected();
+$https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+$host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+$scriptDir = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/crm/settings.php'))), '/');
+$metaWhatsAppWebhookUrl = $host !== '' ? ($https ? 'https://' : 'http://') . $host . $scriptDir . '/api/meta-whatsapp-webhook.php' : '';
 $googleCalendarErrorMessages = [
     'missing_config' => 'Informe o Client ID e o Client Secret antes de conectar o Google Agenda.',
     'invalid_state' => 'A conexão com o Google expirou. Tente conectar novamente.',
@@ -39,6 +46,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (($_POST['settings_section'] ?? '') === 'whatsapp') {
         $settings['whatsapp_number'] = crm_normalize_whatsapp_number((string) ($_POST['whatsapp_number'] ?? ''));
+        $provider = (string) ($_POST['whatsapp_provider'] ?? 'btzap');
+        $settings['whatsapp_provider'] = in_array($provider, ['btzap', 'meta_cloud'], true) ? $provider : 'btzap';
+        $settings['meta_whatsapp_graph_version'] = crm_normalize_meta_graph_version((string) ($_POST['meta_whatsapp_graph_version'] ?? '20.0'));
+        $settings['meta_whatsapp_phone_number_id'] = preg_replace('/\D+/', '', (string) ($_POST['meta_whatsapp_phone_number_id'] ?? '')) ?? '';
+        $settings['meta_whatsapp_business_account_id'] = preg_replace('/\D+/', '', (string) ($_POST['meta_whatsapp_business_account_id'] ?? '')) ?? '';
+        $settings['meta_whatsapp_verify_token'] = trim((string) ($_POST['meta_whatsapp_verify_token'] ?? ''));
+        $settings['meta_whatsapp_coex_enabled'] = (($_POST['meta_whatsapp_coex_enabled'] ?? '') === '1');
+
+        $metaWhatsAppAccessToken = trim((string) ($_POST['meta_whatsapp_access_token'] ?? ''));
+        $metaWhatsAppAppSecret = trim((string) ($_POST['meta_whatsapp_app_secret'] ?? ''));
+
+        if ($metaWhatsAppAccessToken !== '') {
+            $settings['meta_whatsapp_access_token'] = $metaWhatsAppAccessToken;
+        }
+
+        if ($metaWhatsAppAppSecret !== '') {
+            $settings['meta_whatsapp_app_secret'] = $metaWhatsAppAppSecret;
+        }
     }
 
     if (($_POST['settings_section'] ?? '') === 'email') {
@@ -158,15 +183,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <?= $whatsappConfigured ? 'Configurado' : 'Inativo' ?>
                   </span>
                 </header>
-                <p class="integration-description">Número que recebe a notificação interna quando um novo lead entra.</p>
+                <p class="integration-description">Escolha se o CRM envia mensagens pela API não oficial atual ou pelo número oficial da Meta Cloud API.</p>
 
                 <form class="flow-form" method="post">
                   <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
                   <input type="hidden" name="settings_section" value="whatsapp" />
                   <label>
-                    Número conectado
+                    Provedor de envio
+                    <select name="whatsapp_provider">
+                      <option value="btzap" <?= $whatsappProvider === 'btzap' ? 'selected' : '' ?>>BTZap / API não oficial</option>
+                      <option value="meta_cloud" <?= $whatsappProvider === 'meta_cloud' ? 'selected' : '' ?>>Meta Cloud API / número oficial</option>
+                    </select>
+                  </label>
+                  <label>
+                    Número que recebe notificação interna
                     <input type="tel" name="whatsapp_number" value="<?= htmlspecialchars($whatsappNumber) ?>" placeholder="Ex: 5511999999999" />
                   </label>
+
+                  <div class="settings-subgroup">
+                    <div>
+                      <p class="integration-kicker">Meta Cloud API</p>
+                      <h3>Número oficial</h3>
+                    </div>
+                    <label>
+                      Graph API version
+                      <input type="text" name="meta_whatsapp_graph_version" value="<?= htmlspecialchars($metaWhatsAppSettings['graph_version']) ?>" placeholder="20.0" autocomplete="off" />
+                    </label>
+                    <label>
+                      Phone Number ID
+                      <input type="text" name="meta_whatsapp_phone_number_id" value="<?= htmlspecialchars($metaWhatsAppSettings['phone_number_id']) ?>" placeholder="Ex: 123456789012345" inputmode="numeric" autocomplete="off" />
+                    </label>
+                    <label>
+                      WhatsApp Business Account ID
+                      <input type="text" name="meta_whatsapp_business_account_id" value="<?= htmlspecialchars($metaWhatsAppSettings['business_account_id']) ?>" placeholder="Ex: 123456789012345" inputmode="numeric" autocomplete="off" />
+                    </label>
+                    <label>
+                      Access Token
+                      <input type="password" name="meta_whatsapp_access_token" value="" placeholder="<?= $metaWhatsAppSettings['access_token'] !== '' ? 'Token salvo. Preencha só para trocar.' : 'Cole o token permanente ou temporário' ?>" autocomplete="off" />
+                    </label>
+                    <label>
+                      Verify Token do webhook
+                      <input type="text" name="meta_whatsapp_verify_token" value="<?= htmlspecialchars($metaWhatsAppSettings['verify_token']) ?>" placeholder="Crie um segredo para validar o webhook" autocomplete="off" />
+                    </label>
+                    <label>
+                      App Secret
+                      <input type="password" name="meta_whatsapp_app_secret" value="" placeholder="<?= $metaWhatsAppSettings['app_secret'] !== '' ? 'App Secret salvo. Preencha só para trocar.' : 'Opcional para validar X-Hub-Signature-256' ?>" autocomplete="off" />
+                    </label>
+                    <label class="checkbox-field">
+                      <input type="checkbox" name="meta_whatsapp_coex_enabled" value="1" <?= $metaWhatsAppSettings['coex_enabled'] ? 'checked' : '' ?> />
+                      <span>COEX ativo neste número</span>
+                    </label>
+                    <?php if ($metaWhatsAppWebhookUrl !== ''): ?>
+                      <label>
+                        URL do webhook oficial
+                        <input type="url" value="<?= htmlspecialchars($metaWhatsAppWebhookUrl) ?>" readonly />
+                      </label>
+                    <?php endif; ?>
+                  </div>
+
                   <button class="integration-save" type="submit">
                     <span aria-hidden="true">✓</span>
                     Salvar configurações

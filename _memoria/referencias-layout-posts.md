@@ -1,6 +1,6 @@
 # Referencias de layout para posts
 
-Fonte: modelos enviados em 2026-06-27 e brandkit da Publi AI Solucoes.
+Fonte: modelos enviados em 2026-06-27, referencia enviada em 2026-07-05 e brandkit da Publi AI Solucoes.
 
 ## Direcao desejada
 
@@ -30,9 +30,43 @@ As artes devem parecer mais estrategicas e sofisticadas do que promocionais. O f
 - Marca/assinatura pequena nos cantos.
 - Sensacao de conteudo maduro, consultivo e seguro.
 
+### Modelo 3 - Referencia preto no branco sem logo
+
+- Fundo branco/off-white com textura granulada discreta.
+- Aspas grandes nos cantos como elemento editorial.
+- Texto centralizado, preto dominante, com uma linha forte em bold.
+- Palavra especifica com circulo/manual markup discreto.
+- CTA visual simples no rodape, como "Gostou?", icones sociais ou uma chamada curta de salvamento.
+- Nao usar logo da Publi AI nos posts por enquanto; se precisar identificar, usar texto pequeno ou deixar sem assinatura.
+
+### Layout aprovado - Post imagem unica editorial sem logo
+
+Referencia aprovada em 2026-07-05 a partir do post "Lead que demora para ser respondido esfria".
+
+Arquivos de exemplo:
+
+- `marketing/conteudo/post-03-lead-demora-2026-07-05/post-03-lead-demora-feed.png`
+- `marketing/conteudo/post-03-lead-demora-2026-07-05/index.html`
+- `marketing/conteudo/post-03-lead-demora-2026-07-05/style.css`
+
+Regras do layout aprovado:
+
+- Formato 1080x1350.
+- Fundo branco/off-white com textura sutil e leve vinheta nas laterais.
+- Sem logo da Publi AI por enquanto.
+- Uma categoria curta no topo, centralizada e em caixa alta.
+- Aspas grandes nos cantos: abertura no superior esquerdo e fechamento no inferior direito, sem inverter por rotacao.
+- Frase principal centralizada no meio da arte.
+- Misturar peso bold e regular para criar ritmo editorial.
+- Usar preto como cor dominante; azul da marca deve ficar ausente ou muito discreto nesse estilo.
+- Destacar uma palavra com circulo/manual markup, sem parecer elemento digital perfeito demais.
+- CTA no rodape e opcional. Se a arte ficar mais limpa sem CTA, remover "Gostou?" e deixar apenas a frase principal com bastante respiro.
+- Muito espaco negativo; nao adicionar cards, mockups, setas ou elementos promocionais.
+- Nao usar numeracao decorativa em post unico.
+
 ## Como adaptar para Publi AI Solucoes
 
-Usar os modelos como referencia de composicao, mas sempre com as cores e logos da Publi AI Solucoes.
+Usar os modelos como referencia de composicao, mantendo a identidade da Publi AI Solucoes de forma sutil. Por enquanto, nao inserir o logo da Publi AI nos posts de conteudo.
 
 Para posts magneticos:
 
@@ -65,7 +99,9 @@ Quando a fonte exata nao estiver disponivel no ambiente de renderizacao, usar um
 
 ## Uso de logo
 
-Ao criar artes, usar preferencialmente:
+Preferencia atual: nao usar logo da Publi AI nos posts por enquanto.
+
+Quando o uso de logo voltar a ser solicitado, usar preferencialmente:
 
 - `identidade/logo-publiai-horizontal.png` quando houver espaco horizontal ou assinatura no topo/rodape.
 - `identidade/logo-publiai-icone.png` quando a arte pedir marca pequena, canto, selo ou composicao mais limpa.

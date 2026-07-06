@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/lib/storage.php';
 require_once dirname(__DIR__) . '/lib/btzap.php';
+require_once dirname(__DIR__) . '/lib/whatsapp.php';
 require_once dirname(__DIR__) . '/lib/email.php';
 require_once dirname(__DIR__) . '/lib/meta-capi.php';
 
@@ -125,10 +126,10 @@ if (($leadResult['created'] ?? false) === true) {
     }
 
     try {
-        $whatsappResult = btzap_send_lead_notification($lead);
+        $whatsappResult = crm_whatsapp_send_lead_notification($lead);
     } catch (Throwable $error) {
         crm_update_whatsapp_status((string) $lead['id'], 'falhou', 'Erro ao enviar WhatsApp: ' . $error->getMessage());
-        error_log('Erro notificação BTZap webhook Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
+        error_log('Erro notificação WhatsApp webhook Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
         $whatsappResult = ['ok' => false, 'error' => 'Notificação interna falhou.'];
     }
 

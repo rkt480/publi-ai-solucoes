@@ -1146,6 +1146,21 @@ textarea:focus {
   line-height: 1;
 }
 
+.settings-subgroup {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(248, 250, 252, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 18px;
+}
+
+.settings-subgroup h3 {
+  margin: 0;
+  font-size: 0.96rem;
+  letter-spacing: 0;
+}
+
 .flow-form,
 .flow-steps,
 .flow-list {

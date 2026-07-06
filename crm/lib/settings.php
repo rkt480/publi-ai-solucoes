@@ -49,6 +49,55 @@ function crm_whatsapp_number(): string
     return crm_normalize_whatsapp_number((string) ($settings['whatsapp_number'] ?? ''));
 }
 
+function crm_whatsapp_provider(): string
+{
+    $settings = crm_read_settings();
+    $provider = trim((string) ($settings['whatsapp_provider'] ?? 'btzap'));
+
+    return in_array($provider, ['btzap', 'meta_cloud'], true) ? $provider : 'btzap';
+}
+
+function crm_normalize_meta_graph_version(string $version): string
+{
+    $normalized = strtolower(trim($version));
+    $normalized = ltrim($normalized, 'v');
+
+    if (preg_match('/^\d{1,2}\.\d$/', $normalized) !== 1) {
+        return '20.0';
+    }
+
+    return $normalized;
+}
+
+function crm_meta_whatsapp_settings(): array
+{
+    $settings = crm_read_settings();
+    $config = [];
+    $configFile = dirname(__DIR__) . '/config.php';
+
+    if (is_file($configFile)) {
+        $loaded = require $configFile;
+        $config = is_array($loaded) ? ($loaded['meta_whatsapp'] ?? []) : [];
+    }
+
+    return [
+        'graph_version' => crm_normalize_meta_graph_version((string) ($settings['meta_whatsapp_graph_version'] ?? '20.0')),
+        'phone_number_id' => preg_replace('/\D+/', '', (string) ($settings['meta_whatsapp_phone_number_id'] ?? '')) ?? '',
+        'business_account_id' => preg_replace('/\D+/', '', (string) ($settings['meta_whatsapp_business_account_id'] ?? '')) ?? '',
+        'access_token' => trim((string) ($settings['meta_whatsapp_access_token'] ?? ($config['access_token'] ?? ''))),
+        'verify_token' => trim((string) ($settings['meta_whatsapp_verify_token'] ?? ($config['verify_token'] ?? ''))),
+        'app_secret' => trim((string) ($settings['meta_whatsapp_app_secret'] ?? ($config['app_secret'] ?? ''))),
+        'coex_enabled' => !empty($settings['meta_whatsapp_coex_enabled']),
+    ];
+}
+
+function crm_meta_whatsapp_is_configured(): bool
+{
+    $meta = crm_meta_whatsapp_settings();
+
+    return $meta['phone_number_id'] !== '' && $meta['access_token'] !== '';
+}
+
 function crm_normalize_notification_email(string $email): string
 {
     $normalized = trim($email);

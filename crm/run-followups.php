@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
-require_once __DIR__ . '/lib/btzap.php';
+require_once __DIR__ . '/lib/whatsapp.php';
 
 $lockHandle = @fopen(__DIR__ . '/data/followups.lock', 'c');
 
@@ -56,7 +56,7 @@ try {
 
     foreach ($items as $item) {
         followup_log('Processando fila #' . (int) $item['id'] . ' lead ' . (string) ($item['name'] ?? '') . ' mensagem ' . (int) ($item['step_order'] ?? 0));
-        $result = btzap_send_followup($item);
+        $result = crm_whatsapp_send_followup($item);
         $detail = [
             'queue_id' => (int) $item['id'],
             'lead' => (string) ($item['name'] ?? ''),

@@ -30,4 +30,9 @@ return [
         'internal_notification_message' => "Novo lead recebido:\n\nData/Hora: {{created_at_br}}\nNome: {{name}}\nWhatsApp: {{whatsapp}}\nEmpresa: {{company}}\nSite/Landing: {{segment}}\nControle dos leads: {{advertises}}\nNecessidade: {{message}}",
         'lead_message' => "Olá, {{name}}! Recebemos seu cadastro para demonstração da estrutura de landing page com CRM.\n\nEm breve vamos entrar em contato.",
     ],
+    'meta_whatsapp' => [
+        'access_token' => '',
+        'verify_token' => '',
+        'app_secret' => '',
+    ],
 ];

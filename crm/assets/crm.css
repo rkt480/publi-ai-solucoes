@@ -1114,6 +1114,18 @@ textarea:focus {
   min-height: 42px;
 }
 
+.integration-test-form {
+  display: grid;
+}
+
+.integration-test {
+  width: 100%;
+  min-height: 42px;
+  color: #1d4ed8;
+  background: #dbeafe;
+  border-color: rgba(37, 99, 235, 0.2);
+}
+
 .integration-actions {
   display: flex;
   flex-wrap: wrap;

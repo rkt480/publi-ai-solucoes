@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/settings.php';
+require_once __DIR__ . '/lib/whatsapp.php';
 
 crm_require_login();
 
@@ -11,6 +12,7 @@ $saved = ($_GET['saved'] ?? '') === '1';
 $googleConnected = ($_GET['google_connected'] ?? '') === '1';
 $googleError = (string) ($_GET['google_error'] ?? '');
 $error = '';
+$successMessage = '';
 $settings = crm_read_settings();
 $whatsappNumber = (string) ($settings['whatsapp_number'] ?? '');
 $whatsappProvider = crm_whatsapp_provider();
@@ -43,8 +45,38 @@ $googleCalendarErrorMessages = [
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     crm_require_valid_csrf();
+    $settingsSection = (string) ($_POST['settings_section'] ?? '');
 
-    if (($_POST['settings_section'] ?? '') === 'whatsapp') {
+    if ($settingsSection === 'whatsapp_test') {
+        $testNumber = crm_whatsapp_number();
+
+        if ($testNumber === '') {
+            $error = 'Informe o número que recebe a notificação interna antes de testar.';
+        } else {
+            $providerLabel = crm_whatsapp_provider_label();
+            $testMessage = 'Teste do Publi CRM via ' . $providerLabel . ' em ' . date('d/m/Y H:i') . '.';
+            $testResult = crm_whatsapp_send_text($testNumber, $testMessage);
+
+            if (($testResult['ok'] ?? false) === true) {
+                $messageId = '';
+                $response = $testResult['response'] ?? [];
+
+                if (is_array($response)) {
+                    $messageId = (string) ($response['messages'][0]['id'] ?? $response['messageId'] ?? $response['id'] ?? '');
+                }
+
+                $successMessage = 'Teste enviado para ' . $testNumber . ' via ' . $providerLabel . '.';
+
+                if ($messageId !== '') {
+                    $successMessage .= ' ID: ' . $messageId . '.';
+                }
+            } else {
+                $error = 'Falha no teste via ' . $providerLabel . ': ' . (string) ($testResult['error'] ?? 'Erro desconhecido.');
+            }
+        }
+    }
+
+    if ($settingsSection === 'whatsapp') {
         $settings['whatsapp_number'] = crm_normalize_whatsapp_number((string) ($_POST['whatsapp_number'] ?? ''));
         $provider = (string) ($_POST['whatsapp_provider'] ?? 'btzap');
         $settings['whatsapp_provider'] = in_array($provider, ['btzap', 'meta_cloud'], true) ? $provider : 'btzap';
@@ -66,7 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if (($_POST['settings_section'] ?? '') === 'email') {
+    if ($settingsSection === 'email') {
         $rawEmail = trim((string) ($_POST['notification_email'] ?? ''));
         $normalizedEmail = crm_normalize_notification_email($rawEmail);
 
@@ -77,17 +109,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if (($_POST['settings_section'] ?? '') === 'meta') {
+    if ($settingsSection === 'meta') {
         $settings['meta_pixel_id'] = preg_replace('/\D+/', '', (string) ($_POST['meta_pixel_id'] ?? '')) ?? '';
         $settings['meta_access_token'] = trim((string) ($_POST['meta_access_token'] ?? ''));
         $settings['meta_test_event_code'] = trim((string) ($_POST['meta_test_event_code'] ?? ''));
     }
 
-    if (($_POST['settings_section'] ?? '') === 'gtm') {
+    if ($settingsSection === 'gtm') {
         $settings['google_tag_manager_id'] = crm_normalize_gtm_id((string) ($_POST['google_tag_manager_id'] ?? ''));
     }
 
-    if (($_POST['settings_section'] ?? '') === 'google_calendar') {
+    if ($settingsSection === 'google_calendar') {
         $settings['google_calendar_client_id'] = trim((string) ($_POST['google_calendar_client_id'] ?? ''));
         $settings['google_calendar_redirect_uri'] = trim((string) ($_POST['google_calendar_redirect_uri'] ?? ''));
         $settings['google_calendar_id'] = trim((string) ($_POST['google_calendar_id'] ?? 'primary')) ?: 'primary';
@@ -99,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($error === '') {
+    if ($error === '' && $settingsSection !== 'whatsapp_test') {
         crm_write_settings($settings);
         header('Location: settings.php?saved=1');
         exit;
@@ -112,7 +144,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Configurações | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260704-calendar" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260707-whatsapp-test" />
   </head>
   <body>
     <div class="app-shell">
@@ -142,6 +174,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         <?php if ($saved): ?>
           <div class="alert success">Configuração salva.</div>
+        <?php endif; ?>
+
+        <?php if ($successMessage !== ''): ?>
+          <div class="alert success"><?= htmlspecialchars($successMessage) ?></div>
         <?php endif; ?>
 
         <?php if ($googleConnected): ?>
@@ -244,6 +280,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   <button class="integration-save" type="submit">
                     <span aria-hidden="true">✓</span>
                     Salvar configurações
+                  </button>
+                </form>
+
+                <form class="integration-test-form" method="post">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="whatsapp_test" />
+                  <button class="integration-test" type="submit">
+                    Enviar teste para <?= htmlspecialchars(crm_whatsapp_number() !== '' ? crm_whatsapp_number() : 'número interno') ?>
                   </button>
                 </form>
               </section>

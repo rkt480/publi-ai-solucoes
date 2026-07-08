@@ -320,3 +320,57 @@ function meta_whatsapp_extract_incoming_messages(array $payload): array
 
     return $messages;
 }
+
+function meta_whatsapp_extract_statuses(array $payload): array
+{
+    $statuses = [];
+
+    foreach (($payload['entry'] ?? []) as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+
+        foreach (($entry['changes'] ?? []) as $change) {
+            if (!is_array($change)) {
+                continue;
+            }
+
+            $value = $change['value'] ?? [];
+
+            if (!is_array($value)) {
+                continue;
+            }
+
+            foreach (($value['statuses'] ?? []) as $status) {
+                if (!is_array($status)) {
+                    continue;
+                }
+
+                $errors = [];
+
+                foreach (($status['errors'] ?? []) as $error) {
+                    if (!is_array($error)) {
+                        continue;
+                    }
+
+                    $errors[] = [
+                        'code' => (int) ($error['code'] ?? 0),
+                        'title' => (string) ($error['title'] ?? ''),
+                        'message' => (string) ($error['message'] ?? ''),
+                        'details' => (string) ($error['error_data']['details'] ?? ''),
+                    ];
+                }
+
+                $statuses[] = [
+                    'id' => (string) ($status['id'] ?? ''),
+                    'status' => (string) ($status['status'] ?? ''),
+                    'recipient_id' => crm_normalize_whatsapp_number((string) ($status['recipient_id'] ?? '')),
+                    'timestamp' => (string) ($status['timestamp'] ?? ''),
+                    'errors' => $errors,
+                ];
+            }
+        }
+    }
+
+    return $statuses;
+}

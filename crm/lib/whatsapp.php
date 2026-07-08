@@ -16,6 +16,19 @@ function crm_whatsapp_provider_label(?string $provider = null): string
     };
 }
 
+function crm_whatsapp_send_text(string $number, string $text): array
+{
+    if (crm_whatsapp_provider() === 'meta_cloud') {
+        return meta_whatsapp_send_text($number, $text);
+    }
+
+    if (!btzap_is_configured()) {
+        return ['ok' => false, 'error' => 'BTZap ainda não configurado.'];
+    }
+
+    return btzap_send_text(btzap_normalize_phone($number), $text);
+}
+
 function crm_whatsapp_send_lead_notification(array $lead): array
 {
     if (crm_whatsapp_provider() === 'meta_cloud') {

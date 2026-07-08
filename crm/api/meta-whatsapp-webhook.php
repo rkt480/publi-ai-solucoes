@@ -47,9 +47,27 @@ if (!is_array($payload)) {
 }
 
 $incomingMessages = meta_whatsapp_extract_incoming_messages($payload);
+$statuses = meta_whatsapp_extract_statuses($payload);
+
+if ($statuses !== []) {
+    foreach ($statuses as $status) {
+        $logMessage = 'Status de mensagem recebido: ' . (string) ($status['status'] ?? '');
+
+        if (($status['status'] ?? '') === 'failed') {
+            $logMessage = 'Falha de entrega recebida pela Meta Cloud API.';
+        }
+
+        meta_whatsapp_log($logMessage, ['status' => $status]);
+    }
+}
 
 if ($incomingMessages === []) {
-    echo json_encode(['ok' => true, 'skipped' => true, 'reason' => 'Nenhuma mensagem recebida no payload.']);
+    echo json_encode([
+        'ok' => true,
+        'skipped' => true,
+        'reason' => 'Nenhuma mensagem recebida no payload.',
+        'statuses' => $statuses,
+    ]);
     exit;
 }
 
@@ -165,5 +183,6 @@ http_response_code(200);
 echo json_encode([
     'ok' => true,
     'processed' => count($results),
+    'statuses' => $statuses,
     'results' => $results,
 ]);

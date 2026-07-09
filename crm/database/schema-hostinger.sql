@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS leads (
   referrer TEXT NULL,
   landing_path TEXT NULL,
   status VARCHAR(80) NOT NULL DEFAULT 'novo',
+  kanban_position INT NOT NULL DEFAULT 0,
   notes TEXT NULL,
   tags TEXT NULL,
   whatsapp_status VARCHAR(30) NOT NULL DEFAULT 'pendente',

@@ -613,6 +613,6 @@ function lead_whatsapp_status_label(array $lead): string
     </main>
       </div>
     </div>
-    <script src="./assets/crm.js?v=20260704-tag-suggestions"></script>
+    <script src="./assets/crm.js?v=20260708-kanban-order"></script>
   </body>
 </html>

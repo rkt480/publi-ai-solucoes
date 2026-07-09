@@ -29,6 +29,7 @@ if (!is_array($payload)) {
 
 $id = trim((string) ($payload['id'] ?? ''));
 $status = trim((string) ($payload['status'] ?? ''));
+$orders = is_array($payload['orders'] ?? null) ? $payload['orders'] : [];
 
 if ($id === '' || !crm_kanban_status_exists($status)) {
     http_response_code(422);
@@ -38,7 +39,7 @@ if ($id === '' || !crm_kanban_status_exists($status)) {
 
 $leadBeforeUpdate = crm_find_lead($id);
 
-if (!crm_update_lead($id, ['status' => $status])) {
+if (!crm_move_lead($id, $status, $orders)) {
     http_response_code(404);
     echo json_encode(['ok' => false, 'error' => 'Lead não encontrado.']);
     exit;

@@ -21,14 +21,14 @@ function updateColumnCounts() {
   });
 }
 
-async function persistLeadStatus(leadId, status) {
+async function persistLeadStatus(leadId, status, orders) {
   const response = await fetch("./api/update-status.php", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-CSRF-Token": csrfToken,
     },
-    body: JSON.stringify({ id: leadId, status }),
+    body: JSON.stringify({ id: leadId, status, orders }),
   });
 
   if (!response.ok) {
@@ -41,6 +41,19 @@ async function persistLeadStatus(leadId, status) {
   if (data.meta && data.meta.ok === false && data.meta.skipped !== true) {
     console.warn("Meta CAPI não confirmou o evento.", data.meta);
   }
+}
+
+function getCardAfterPointer(zone, clientY) {
+  const cardsInZone = [...zone.querySelectorAll(".kanban-card:not(.is-dragging)")];
+
+  return cardsInZone.find((card) => {
+    const rect = card.getBoundingClientRect();
+    return clientY < rect.top + rect.height / 2;
+  }) || null;
+}
+
+function getLeadOrder(zone) {
+  return [...zone.querySelectorAll(".kanban-card")].map((card) => card.dataset.leadId);
 }
 
 function stopBoardAutoScroll() {
@@ -127,7 +140,8 @@ dropzones.forEach((zone) => {
     zone.classList.remove("is-over");
   });
 
-  zone.addEventListener("drop", async () => {
+  zone.addEventListener("drop", async (event) => {
+    event.preventDefault();
     zone.classList.remove("is-over");
     stopBoardAutoScroll();
 
@@ -135,22 +149,37 @@ dropzones.forEach((zone) => {
       return;
     }
 
-    const previousParent = draggedCard.parentElement;
+    const movedCard = draggedCard;
+    const previousParent = movedCard.parentElement;
+    const previousNextSibling = movedCard.nextElementSibling;
+    const previousStatus = previousParent.dataset.status;
     const targetStatus = zone.dataset.status;
-    const leadId = draggedCard.dataset.leadId;
+    const leadId = movedCard.dataset.leadId;
+    const cardAfterPointer = getCardAfterPointer(zone, event.clientY);
 
-    zone.appendChild(draggedCard);
+    zone.insertBefore(movedCard, cardAfterPointer);
     updateColumnCounts();
 
     try {
-      await persistLeadStatus(leadId, targetStatus);
-      const statusInput = draggedCard.querySelector("input[name='status']");
+      const orders = {
+        [targetStatus]: getLeadOrder(zone),
+      };
+
+      if (previousParent !== zone) {
+        orders[previousStatus] = getLeadOrder(previousParent);
+      }
+
+      await persistLeadStatus(leadId, targetStatus, orders);
+      const statusInput = movedCard.querySelector("input[name='status']");
 
       if (statusInput) {
         statusInput.value = targetStatus;
       }
     } catch (error) {
-      previousParent.appendChild(draggedCard);
+      previousParent.insertBefore(
+        movedCard,
+        previousNextSibling?.parentElement === previousParent ? previousNextSibling : null
+      );
       updateColumnCounts();
       alert("Não foi possível mover o lead. Tente novamente.");
       console.error(error);

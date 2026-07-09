@@ -102,6 +102,7 @@ function crm_ensure_lead_columns(PDO $pdo): void
         'referrer' => 'TEXT NULL AFTER utm_term',
         'landing_path' => 'TEXT NULL AFTER referrer',
         'tags' => 'TEXT NULL AFTER notes',
+        'kanban_position' => 'INT NOT NULL DEFAULT 0 AFTER status',
     ];
 
     foreach ($columns as $column => $definition) {
@@ -359,7 +360,7 @@ function crm_read_available_tags(array $leads): array
 
 function crm_read_leads(): array
 {
-    $stmt = crm_db()->query('SELECT * FROM leads ORDER BY created_at DESC');
+    $stmt = crm_db()->query('SELECT * FROM leads ORDER BY status ASC, kanban_position ASC, created_at DESC');
     return $stmt->fetchAll();
 }
 
@@ -518,6 +519,69 @@ function crm_update_lead(string $id, array $updates): bool
     $stmt->execute($params);
 
     return $stmt->rowCount() > 0;
+}
+
+function crm_move_lead(string $id, string $status, array $orders): bool
+{
+    if (!crm_kanban_status_exists($status)) {
+        return false;
+    }
+
+    $pdo = crm_db();
+    $pdo->beginTransaction();
+
+    try {
+        $find = $pdo->prepare('SELECT id FROM leads WHERE id = :id FOR UPDATE');
+        $find->execute(['id' => $id]);
+
+        if ($find->fetchColumn() === false) {
+            $pdo->rollBack();
+            return false;
+        }
+
+        $updateLead = $pdo->prepare(
+            'UPDATE leads SET status = :status, updated_at = :updated_at WHERE id = :id'
+        );
+        $updateLead->execute([
+            'id' => $id,
+            'status' => $status,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $updatePosition = $pdo->prepare(
+            'UPDATE leads
+            SET kanban_position = :position
+            WHERE id = :id AND status = :status'
+        );
+
+        foreach ($orders as $orderStatus => $leadIds) {
+            $orderStatus = trim((string) $orderStatus);
+
+            if (!is_array($leadIds) || !crm_kanban_status_exists($orderStatus)) {
+                continue;
+            }
+
+            $position = 10;
+
+            foreach (array_unique(array_map('strval', $leadIds)) as $orderedLeadId) {
+                $updatePosition->execute([
+                    'id' => trim($orderedLeadId),
+                    'status' => $orderStatus,
+                    'position' => $position,
+                ]);
+                $position += 10;
+            }
+        }
+
+        $pdo->commit();
+        return true;
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+
+        throw $error;
+    }
 }
 
 function crm_read_followup_flows(bool $onlyActive = false): array

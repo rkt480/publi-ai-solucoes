@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 require_once __DIR__ . '/lib/settings.php';
+require_once __DIR__ . '/lib/forms.php';
 
 crm_require_login();
 
@@ -32,7 +33,30 @@ $availableTags = crm_read_available_tags($leads);
 $filterQuery = trim((string) ($_GET['q'] ?? ''));
 $filterStatus = trim((string) ($_GET['status'] ?? ''));
 $filterTag = trim((string) ($_GET['tag'] ?? ''));
-$filteredLeads = array_values(array_filter($leads, function (array $lead) use ($filterQuery, $filterStatus, $filterTag): bool {
+$normalizeFilterDate = static function (string $value): string {
+    $value = trim($value);
+
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+        return '';
+    }
+
+    [$year, $month, $day] = array_map('intval', explode('-', $value));
+
+    return checkdate($month, $day, $year) ? $value : '';
+};
+$filterDateFrom = $normalizeFilterDate((string) ($_GET['date_from'] ?? ''));
+$filterDateTo = $normalizeFilterDate((string) ($_GET['date_to'] ?? ''));
+$filteredLeads = array_values(array_filter($leads, function (array $lead) use ($filterQuery, $filterStatus, $filterTag, $filterDateFrom, $filterDateTo): bool {
+    $createdDate = substr(trim((string) ($lead['created_at'] ?? '')), 0, 10);
+
+    if ($filterDateFrom !== '' && ($createdDate === '' || $createdDate < $filterDateFrom)) {
+        return false;
+    }
+
+    if ($filterDateTo !== '' && ($createdDate === '' || $createdDate > $filterDateTo)) {
+        return false;
+    }
+
     if ($filterStatus !== '' && (string) ($lead['status'] ?? '') !== $filterStatus) {
         return false;
     }
@@ -66,7 +90,7 @@ $filteredLeads = array_values(array_filter($leads, function (array $lead) use ($
 
     return str_contains($haystack, $needle);
 }));
-$filtersActive = $filterQuery !== '' || $filterStatus !== '' || $filterTag !== '';
+$filtersActive = $filterQuery !== '' || $filterStatus !== '' || $filterTag !== '' || $filterDateFrom !== '' || $filterDateTo !== '';
 $leadsByStatus = array_fill_keys(array_keys($statusLabels), []);
 
 foreach ($filteredLeads as $lead) {
@@ -122,6 +146,24 @@ function lead_whatsapp_status_label(array $lead): string
 
     return $labels[$status] ?? $status;
 }
+
+function lead_visible_tags(array $lead, array $tags): array
+{
+    $temperature = trim((string) ($lead['lead_temperature'] ?? ''));
+
+    if ($temperature === '') {
+        return $tags;
+    }
+
+    $automaticTag = function_exists('mb_strtolower')
+        ? mb_strtolower('Lead ' . $temperature, 'UTF-8')
+        : strtolower('Lead ' . $temperature);
+
+    return array_values(array_filter($tags, static function (string $tag) use ($automaticTag): bool {
+        $normalized = function_exists('mb_strtolower') ? mb_strtolower(trim($tag), 'UTF-8') : strtolower(trim($tag));
+        return $normalized !== $automaticTag;
+    }));
+}
 ?>
 <!doctype html>
 <html lang="pt-BR">
@@ -130,15 +172,18 @@ function lead_whatsapp_status_label(array $lead): string
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>CRM de Leads | <?= htmlspecialchars((string) $config['company_name']) ?></title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260704-tag-suggestions" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260714-whatsapp-sidebar" />
   </head>
-  <body>
+  <body class="leads-page">
     <div class="app-shell">
       <aside class="sidebar" aria-label="Navegação do CRM">
         <a class="brand" href="index.php" aria-label="Início">
           <span class="brand-mark">P</span>
           <span>Publi CRM</span>
         </a>
+        <nav class="sidebar-tabs" aria-label="Atalhos do CRM">
+          <a href="whatsapp.php" title="Conversas do WhatsApp">Whats</a>
+        </nav>
         <a class="sidebar-exit" href="logout.php" title="Sair">Sair</a>
       </aside>
 
@@ -146,6 +191,7 @@ function lead_whatsapp_status_label(array $lead): string
         <header class="topbar">
           <nav class="topbar-nav" aria-label="Áreas do CRM">
             <a class="active" href="index.php">Leads</a>
+            <a href="forms.php">Formulários</a>
             <a href="followups.php">Follow-up</a>
             <a href="settings.php">Configurações</a>
           </nav>
@@ -248,6 +294,14 @@ function lead_whatsapp_status_label(array $lead): string
             <label class="field-wide">
               Buscar
               <input type="search" name="q" value="<?= htmlspecialchars($filterQuery) ?>" placeholder="Nome, empresa, telefone, tag ou observação" />
+            </label>
+            <label>
+              Data inicial
+              <input type="date" name="date_from" value="<?= htmlspecialchars($filterDateFrom) ?>" <?= $filterDateTo !== '' ? 'max="' . htmlspecialchars($filterDateTo) . '"' : '' ?> />
+            </label>
+            <label>
+              Data final
+              <input type="date" name="date_to" value="<?= htmlspecialchars($filterDateTo) ?>" <?= $filterDateFrom !== '' ? 'min="' . htmlspecialchars($filterDateFrom) . '"' : '' ?> />
             </label>
             <label>
               Coluna
@@ -365,6 +419,7 @@ function lead_whatsapp_status_label(array $lead): string
               <div class="kanban-dropzone" data-status="<?= htmlspecialchars($status) ?>">
                 <?php foreach ($leadsByStatus[$status] as $lead): ?>
                   <?php $leadTags = crm_decode_lead_tags($lead); ?>
+                  <?php $visibleLeadTags = lead_visible_tags($lead, $leadTags); ?>
                   <article
                     class="lead-card kanban-card"
                     draggable="true"
@@ -373,17 +428,14 @@ function lead_whatsapp_status_label(array $lead): string
                     <div class="lead-main">
                       <div>
                         <h2><?= htmlspecialchars((string) ($lead['name'] ?? 'Sem nome')) ?></h2>
-                        <p><?= htmlspecialchars((string) ($lead['company'] ?? '')) ?> · <?= htmlspecialchars(lead_answer($lead, 'message')) ?></p>
+                        <p><?= htmlspecialchars(trim((string) ($lead['company'] ?? '')) !== '' ? (string) $lead['company'] : 'Empresa não informada') ?></p>
                       </div>
                     </div>
 
-                    <p class="message source-preview">Fonte: <?= htmlspecialchars(lead_origin_summary($lead)) ?></p>
-
-                    <?php if (count($leadTags) > 0): ?>
-                      <div class="lead-tags">
-                        <?php foreach ($leadTags as $tag): ?>
-                          <span><?= htmlspecialchars($tag) ?></span>
-                        <?php endforeach; ?>
+                    <?php if ($lead['lead_score'] !== null && $lead['lead_score'] !== ''): ?>
+                      <div class="lead-score score-<?= htmlspecialchars((string) ($lead['lead_temperature'] ?? '')) ?>">
+                        <strong><?= (int) $lead['lead_score'] ?></strong>
+                        <span>Lead <?= htmlspecialchars((string) ($lead['lead_temperature'] ?? '')) ?></span>
                       </div>
                     <?php endif; ?>
 
@@ -409,10 +461,9 @@ function lead_whatsapp_status_label(array $lead): string
                           <div>
                             <p class="eyebrow">Detalhes do lead</p>
                             <h2><?= htmlspecialchars((string) ($lead['name'] ?? 'Sem nome')) ?> | <?= htmlspecialchars((string) ($lead['company'] ?? 'Empresa não informada')) ?></h2>
-                            <span><?= htmlspecialchars(lead_answer($lead, 'message')) ?> · <?= htmlspecialchars(lead_origin_summary($lead)) ?></span>
-                            <?php if (count($leadTags) > 0): ?>
+                            <?php if (count($visibleLeadTags) > 0): ?>
                               <div class="lead-tags lead-modal-tags">
-                                <?php foreach ($leadTags as $tag): ?>
+                                <?php foreach ($visibleLeadTags as $tag): ?>
                                   <span><?= htmlspecialchars($tag) ?></span>
                                 <?php endforeach; ?>
                               </div>
@@ -426,9 +477,7 @@ function lead_whatsapp_status_label(array $lead): string
                             <button class="active" type="button" data-lead-tab="dados">Dados do lead</button>
                             <button type="button" data-lead-tab="qualificacao">Qualificação</button>
                             <button type="button" data-lead-tab="origem">Origem e UTM</button>
-                            <button type="button" data-lead-tab="observacoes">Observações</button>
-                            <button type="button" data-lead-tab="followup">Follow-up</button>
-                            <button type="button" data-lead-tab="agenda">Agenda</button>
+                            <button type="button" data-lead-tab="comercial">Comercial</button>
                           </aside>
 
                           <section class="lead-modal-content">
@@ -456,20 +505,28 @@ function lead_whatsapp_status_label(array $lead): string
                             </div>
 
                             <div class="lead-tab-panel" data-lead-panel="qualificacao" hidden>
-                              <h3>Respostas do lead</h3>
+                              <h3>Qualificação do lead</h3>
+                              <?php if ($lead['lead_score'] !== null && $lead['lead_score'] !== ''): ?>
+                                <div class="score-summary score-<?= htmlspecialchars((string) ($lead['lead_temperature'] ?? '')) ?>">
+                                  <strong><?= (int) $lead['lead_score'] ?><small>/100</small></strong>
+                                  <span>Lead <?= htmlspecialchars((string) ($lead['lead_temperature'] ?? '')) ?></span>
+                                </div>
+                              <?php endif; ?>
+                              <h3>Respostas do formulário</h3>
                               <dl class="lead-details">
-                        <div>
-                          <dt>Site ou landing page</dt>
-                          <dd><?= htmlspecialchars(lead_answer($lead, 'segment')) ?></dd>
-                        </div>
-                        <div>
-                          <dt>Controle dos leads</dt>
-                          <dd><?= htmlspecialchars(lead_answer($lead, 'advertises')) ?></dd>
-                        </div>
-                        <div class="field-wide">
-                          <dt>Maior necessidade hoje</dt>
-                          <dd><?= htmlspecialchars(lead_answer($lead, 'message')) ?></dd>
-                        </div>
+                        <?php $dynamicAnswers = crm_decode_lead_form_answers($lead); ?>
+                        <?php if (count($dynamicAnswers) > 0): ?>
+                          <?php foreach ($dynamicAnswers as $answer): ?>
+                            <div class="<?= strlen((string) ($answer['answer'] ?? '')) > 80 ? 'field-wide' : '' ?>">
+                              <dt><?= htmlspecialchars((string) ($answer['question'] ?? 'Pergunta')) ?></dt>
+                              <dd><?= htmlspecialchars((string) ($answer['answer'] ?? 'Não informado')) ?></dd>
+                            </div>
+                          <?php endforeach; ?>
+                        <?php else: ?>
+                          <div><dt>Site ou landing page</dt><dd><?= htmlspecialchars(lead_answer($lead, 'segment')) ?></dd></div>
+                          <div><dt>Controle dos leads</dt><dd><?= htmlspecialchars(lead_answer($lead, 'advertises')) ?></dd></div>
+                          <div class="field-wide"><dt>Maior necessidade hoje</dt><dd><?= htmlspecialchars(lead_answer($lead, 'message')) ?></dd></div>
+                        <?php endif; ?>
                       </dl>
                             </div>
 
@@ -510,94 +567,98 @@ function lead_whatsapp_status_label(array $lead): string
                       </dl>
                             </div>
 
-                      <?php if (!empty($lead['whatsapp_error'])): ?>
-                        <p class="message error-message"><?= htmlspecialchars((string) $lead['whatsapp_error']) ?></p>
-                      <?php endif; ?>
+                            <div class="lead-tab-panel" data-lead-panel="comercial" hidden>
+                              <div class="commercial-grid">
+                                <?php if (!empty($lead['whatsapp_error'])): ?>
+                                  <p class="message error-message field-wide"><?= htmlspecialchars((string) $lead['whatsapp_error']) ?></p>
+                                <?php endif; ?>
 
-                            <div class="lead-tab-panel" data-lead-panel="observacoes" hidden>
-                              <h3>Observações comerciais</h3>
-                      <form class="update-form" method="post" action="update.php">
-                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
-                        <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
-                        <input type="hidden" name="status" value="<?= htmlspecialchars($status) ?>" />
-                        <label>
-                          Tags do lead
-                          <input type="text" name="tags" value="<?= htmlspecialchars(implode(', ', $leadTags)) ?>" placeholder="quente, proposta, indicação" data-tags-input />
-                          <span class="tag-preview" data-tags-preview hidden></span>
-                        </label>
-                        <label>
-                          Observações comerciais
-                          <textarea name="notes" rows="3" placeholder="Ex: pediu orçamento, retornar amanhã, perfil bom..."><?= htmlspecialchars((string) ($lead['notes'] ?? '')) ?></textarea>
-                        </label>
-                        <button type="submit">Salvar detalhes</button>
-                      </form>
-                            </div>
+                                <section class="commercial-block field-wide">
+                                  <h3>Observações comerciais</h3>
+                                  <form class="update-form" method="post" action="update.php">
+                                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                                    <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
+                                    <input type="hidden" name="status" value="<?= htmlspecialchars($status) ?>" />
+                                    <label>
+                                      Tags do lead
+                                      <input type="text" name="tags" value="<?= htmlspecialchars(implode(', ', $leadTags)) ?>" placeholder="quente, proposta, indicação" data-tags-input />
+                                      <span class="tag-preview" data-tags-preview hidden></span>
+                                    </label>
+                                    <label>
+                                      Observações comerciais
+                                      <textarea name="notes" rows="3" placeholder="Ex: pediu orçamento, retornar amanhã, perfil bom..."><?= htmlspecialchars((string) ($lead['notes'] ?? '')) ?></textarea>
+                                    </label>
+                                    <button type="submit">Salvar detalhes</button>
+                                  </form>
+                                </section>
 
-                            <div class="lead-tab-panel" data-lead-panel="followup" hidden>
-                              <h3>Fluxo de follow-up</h3>
-                      <form class="update-form" method="post" action="assign-followup.php">
-                        <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
-                        <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
-                        <label>
-                          Fluxo de follow-up
-                          <select name="flow_id" required>
-                            <option value="">Selecione um fluxo</option>
-                            <?php foreach ($followupFlows as $flow): ?>
-                              <option value="<?= (int) $flow['id'] ?>" <?= ((int) ($lead['followup_flow_id'] ?? 0) === (int) $flow['id']) ? 'selected' : '' ?>>
-                                <?= htmlspecialchars((string) $flow['name']) ?>
-                              </option>
-                            <?php endforeach; ?>
-                          </select>
-                        </label>
-                        <button type="submit">Aplicar follow-up</button>
-                      </form>
-                            </div>
+                                <section class="commercial-block">
+                                  <h3>Follow-up</h3>
+                                  <form class="update-form" method="post" action="assign-followup.php">
+                                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                                    <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
+                                    <label>
+                                      Fluxo de follow-up
+                                      <select name="flow_id" required>
+                                        <option value="">Selecione um fluxo</option>
+                                        <?php foreach ($followupFlows as $flow): ?>
+                                          <option value="<?= (int) $flow['id'] ?>" <?= ((int) ($lead['followup_flow_id'] ?? 0) === (int) $flow['id']) ? 'selected' : '' ?>>
+                                            <?= htmlspecialchars((string) $flow['name']) ?>
+                                          </option>
+                                        <?php endforeach; ?>
+                                      </select>
+                                    </label>
+                                    <button type="submit">Aplicar follow-up</button>
+                                  </form>
+                                </section>
 
-                            <div class="lead-tab-panel" data-lead-panel="agenda" hidden>
-                              <h3>Agendamento</h3>
-                              <?php if (!$googleCalendarConnected): ?>
-                                <p class="message error-message">Google Agenda ainda não conectado. Vá em Configurações para conectar antes de criar agendamentos.</p>
-                              <?php else: ?>
-                                <form class="update-form schedule-form" method="post" action="schedule-lead.php">
-                                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
-                                  <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
-                                  <label class="field-wide">
-                                    Título
-                                    <input type="text" name="title" value="<?= htmlspecialchars('Reunião com ' . (string) ($lead['name'] ?? 'lead')) ?>" />
-                                  </label>
-                                  <label>
-                                    Data
-                                    <input type="date" name="event_date" value="<?= htmlspecialchars(date('Y-m-d')) ?>" required />
-                                  </label>
-                                  <label>
-                                    Horário
-                                    <input type="time" name="event_time" value="<?= htmlspecialchars(date('H:i', strtotime('+1 hour'))) ?>" required />
-                                  </label>
-                                  <label>
-                                    Duração
-                                    <select name="duration_minutes">
-                                      <option value="30">30 minutos</option>
-                                      <option value="45">45 minutos</option>
-                                      <option value="60" selected>1 hora</option>
-                                      <option value="90">1h30</option>
-                                      <option value="120">2 horas</option>
-                                    </select>
-                                  </label>
-                                  <label>
-                                    E-mail do convidado
-                                    <input type="email" name="attendee_email" placeholder="cliente@email.com" autocomplete="email" />
-                                  </label>
-                                  <label class="field-wide">
-                                    Observações
-                                    <textarea name="notes" rows="3" placeholder="Assunto da reunião, proposta, próximos passos..."></textarea>
-                                  </label>
-                                  <label class="checkbox-field field-wide">
-                                    <input type="checkbox" name="send_updates" value="1" checked />
-                                    Enviar convite/notificação pelo Google Agenda
-                                  </label>
-                                  <button type="submit">Criar agendamento</button>
-                                </form>
-                              <?php endif; ?>
+                                <section class="commercial-block">
+                                  <h3>Agendamento</h3>
+                                  <?php if (!$googleCalendarConnected): ?>
+                                    <p class="message error-message">Google Agenda ainda não conectado. Vá em Configurações para conectar antes de criar agendamentos.</p>
+                                  <?php else: ?>
+                                    <form class="update-form schedule-form" method="post" action="schedule-lead.php">
+                                      <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                                      <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
+                                      <label class="field-wide">
+                                        Título
+                                        <input type="text" name="title" value="<?= htmlspecialchars('Reunião com ' . (string) ($lead['name'] ?? 'lead')) ?>" />
+                                      </label>
+                                      <label>
+                                        Data
+                                        <input type="date" name="event_date" value="<?= htmlspecialchars(date('Y-m-d')) ?>" required />
+                                      </label>
+                                      <label>
+                                        Horário
+                                        <input type="time" name="event_time" value="<?= htmlspecialchars(date('H:i', strtotime('+1 hour'))) ?>" required />
+                                      </label>
+                                      <label>
+                                        Duração
+                                        <select name="duration_minutes">
+                                          <option value="30">30 minutos</option>
+                                          <option value="45">45 minutos</option>
+                                          <option value="60" selected>1 hora</option>
+                                          <option value="90">1h30</option>
+                                          <option value="120">2 horas</option>
+                                        </select>
+                                      </label>
+                                      <label>
+                                        E-mail do convidado
+                                        <input type="email" name="attendee_email" placeholder="cliente@email.com" autocomplete="email" />
+                                      </label>
+                                      <label class="field-wide">
+                                        Observações
+                                        <textarea name="notes" rows="3" placeholder="Assunto da reunião, proposta, próximos passos..."></textarea>
+                                      </label>
+                                      <label class="checkbox-field field-wide">
+                                        <input type="checkbox" name="send_updates" value="1" checked />
+                                        Enviar convite/notificação pelo Google Agenda
+                                      </label>
+                                      <button type="submit">Criar agendamento</button>
+                                    </form>
+                                  <?php endif; ?>
+                                </section>
+                              </div>
                             </div>
                           </section>
                         </div>

@@ -15,7 +15,7 @@ function crm_render_lead_notification(array $lead, string $template = ''): strin
     $message = $template;
 
     if ($message === '') {
-        $message = "Novo lead recebido:\n\nData/Hora: {{created_at_br}}\nNome: {{name}}\nWhatsApp: {{whatsapp}}\nEmpresa: {{company}}\nSite/Landing: {{segment}}\nControle dos leads: {{advertises}}\nNecessidade: {{message}}";
+        $message = "Novo lead recebido:\n\nData/Hora: {{created_at_br}}\nNome: {{name}}\nWhatsApp: {{whatsapp}}\nEmpresa: {{company}}\nLead Score: {{lead_score}}\nTemperatura: {{lead_temperature}}\nSite/Landing: {{segment}}\nControle dos leads: {{advertises}}\nNecessidade: {{message}}";
     } elseif (
         !str_contains($message, '{{created_at}}')
         && !str_contains($message, '{{created_at_br}}')
@@ -34,6 +34,8 @@ function crm_render_lead_notification(array $lead, string $template = ''): strin
         '{{segment}}' => (string) ($lead['segment'] ?? ''),
         '{{advertises}}' => (string) ($lead['advertises'] ?? ''),
         '{{message}}' => (string) ($lead['message'] ?? ''),
+        '{{lead_score}}' => ($lead['lead_score'] ?? null) !== null ? (string) $lead['lead_score'] . '/100' : 'Não calculado',
+        '{{lead_temperature}}' => trim((string) ($lead['lead_temperature'] ?? '')) !== '' ? 'Lead ' . (string) $lead['lead_temperature'] : 'Não calculada',
     ];
 
     return strtr($message, $replacements);

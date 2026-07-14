@@ -144,15 +144,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Configurações | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260707-whatsapp-test" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260714-whatsapp-sidebar" />
   </head>
-  <body>
+  <body class="settings-page">
     <div class="app-shell">
       <aside class="sidebar" aria-label="Navegação do CRM">
         <a class="brand" href="index.php" aria-label="Início">
           <span class="brand-mark">P</span>
           <span>Publi CRM</span>
         </a>
+        <nav class="sidebar-tabs" aria-label="Atalhos do CRM">
+          <a href="whatsapp.php" title="Conversas do WhatsApp">Whats</a>
+        </nav>
         <a class="sidebar-exit" href="logout.php" title="Sair">Sair</a>
       </aside>
 
@@ -160,6 +163,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <header class="topbar">
           <nav class="topbar-nav" aria-label="Áreas do CRM">
             <a href="index.php">Leads</a>
+            <a href="forms.php">Formulários</a>
             <a href="followups.php">Follow-up</a>
             <a class="active" href="settings.php">Configurações</a>
           </nav>

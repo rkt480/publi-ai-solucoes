@@ -3,8 +3,8 @@ CREATE TABLE IF NOT EXISTS leads (
   name VARCHAR(160) NOT NULL,
   whatsapp VARCHAR(40) NOT NULL,
   company VARCHAR(180) NOT NULL,
-  segment VARCHAR(120) NULL,
-  advertises VARCHAR(20) NOT NULL,
+  segment VARCHAR(180) NULL,
+  advertises VARCHAR(180) NULL,
   message TEXT NULL,
   page TEXT NULL,
   utm_source VARCHAR(120) NULL,
@@ -14,6 +14,11 @@ CREATE TABLE IF NOT EXISTS leads (
   utm_term VARCHAR(180) NULL,
   referrer TEXT NULL,
   landing_path TEXT NULL,
+  form_id VARCHAR(32) NULL,
+  form_answers LONGTEXT NULL,
+  lead_score INT NULL,
+  lead_temperature VARCHAR(20) NULL,
+  score_reasons TEXT NULL,
   status VARCHAR(80) NOT NULL DEFAULT 'novo',
   kanban_position INT NOT NULL DEFAULT 0,
   notes TEXT NULL,
@@ -28,6 +33,18 @@ CREATE TABLE IF NOT EXISTS leads (
 ) ENGINE=InnoDB
   DEFAULT CHARSET=utf8mb4
   COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS lead_forms (
+  id VARCHAR(32) PRIMARY KEY,
+  slug VARCHAR(100) NOT NULL UNIQUE,
+  name VARCHAR(160) NOT NULL,
+  draft_config LONGTEXT NOT NULL,
+  published_config LONGTEXT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'draft',
+  published_at DATETIME NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS kanban_columns (
   status VARCHAR(80) PRIMARY KEY,

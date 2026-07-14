@@ -36,15 +36,18 @@ function human_delay(int $minutes): string
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>Fluxos de Follow-up | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260704-calendar" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260714-whatsapp-sidebar" />
   </head>
-  <body>
+  <body class="followups-page">
     <div class="app-shell">
       <aside class="sidebar" aria-label="Navegação do CRM">
         <a class="brand" href="index.php" aria-label="Início">
           <span class="brand-mark">P</span>
           <span>Publi CRM</span>
         </a>
+        <nav class="sidebar-tabs" aria-label="Atalhos do CRM">
+          <a href="whatsapp.php" title="Conversas do WhatsApp">Whats</a>
+        </nav>
         <a class="sidebar-exit" href="logout.php" title="Sair">Sair</a>
       </aside>
 
@@ -52,6 +55,7 @@ function human_delay(int $minutes): string
         <header class="topbar">
           <nav class="topbar-nav" aria-label="Áreas do CRM">
             <a href="index.php">Leads</a>
+            <a href="forms.php">Formulários</a>
             <a class="active" href="followups.php">Follow-up</a>
             <a href="settings.php">Configurações</a>
           </nav>
@@ -62,9 +66,6 @@ function human_delay(int $minutes): string
             <p class="eyebrow">Automação</p>
             <h1>Fluxos de follow-up</h1>
           </div>
-          <nav>
-            <a href="index.php">Voltar ao CRM</a>
-          </nav>
         </header>
 
     <main class="dashboard automation-layout">

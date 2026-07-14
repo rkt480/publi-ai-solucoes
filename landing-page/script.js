@@ -1,12 +1,14 @@
 function getCrmApiUrl(endpoint) {
-  const host = window.location.hostname;
-  const isLocal = host === "localhost" || host === "127.0.0.1" || host === "";
+  const normalizedEndpoint = String(endpoint || "").replace(/^\/+/, "");
+  const landingMarker = "/landing-page";
+  const landingIndex = window.location.pathname.indexOf(landingMarker);
 
-  if (isLocal) {
-    return `/publiaisolucoes/publi-ai-solucoes/crm/api/${endpoint}`;
+  if (landingIndex >= 0) {
+    const projectPath = window.location.pathname.slice(0, landingIndex).replace(/\/+$/, "");
+    return `${window.location.origin}${projectPath}/crm/api/${normalizedEndpoint}`;
   }
 
-  return `/crm/api/${endpoint}`;
+  return `/crm/api/${normalizedEndpoint}`;
 }
 
 function getWebhookUrl() {
@@ -20,14 +22,18 @@ const whatsappConfirm = document.querySelector("#whatsappConfirm");
 const modal = document.querySelector("#lead-modal");
 const openButtons = document.querySelectorAll("[data-open-form]");
 const closeButtons = document.querySelectorAll("[data-close-form]");
-const steps = Array.from(document.querySelectorAll(".wizard-step"));
 const nextStepButton = document.querySelector("#nextStep");
 const prevStepButton = document.querySelector("#prevStep");
 const submitButton = document.querySelector("#submitLead");
 const progressBar = document.querySelector("#progressBar");
 const stepCounter = document.querySelector("#stepCounter");
+const dynamicQuestions = document.querySelector("#dynamicQuestions");
+const modalTitle = document.querySelector("#modalTitle");
+const modalDescription = document.querySelector("#modalDescription");
 
 let currentStep = 0;
+let steps = [];
+let formConfig = null;
 
 function getCookieValue(name) {
   return document.cookie
@@ -68,19 +74,89 @@ function getTrackingParams() {
 
 function getFormPayload(form) {
   const data = new FormData(form);
+  const answers = {};
+
+  (formConfig?.questions || []).forEach((question) => {
+    if (!question.system) {
+      answers[question.id] = data.get(`answer_${question.id}`) || "";
+    }
+  });
 
   return {
     name: data.get("name"),
     whatsapp: data.get("whatsapp"),
     company: data.get("company"),
-    segment: data.get("segment"),
-    advertises: data.get("advertises"),
-    message: data.get("message"),
+    form_id: formConfig?.id || form.dataset.formId || "",
+    answers,
     website: data.get("website") || "",
     page: window.location.href,
     ...getTrackingParams(),
     submittedAt: new Date().toISOString(),
   };
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>\"]/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+  })[char]);
+}
+
+function questionFieldHtml(question) {
+  const name = question.system ? question.id : `answer_${question.id}`;
+  const required = question.required ? " required" : "";
+  const placeholder = escapeHtml(question.placeholder || "");
+
+  if (question.type === "single_choice") {
+    const options = (question.options || []).map((option) =>
+      `<option value="${escapeHtml(option.id)}">${escapeHtml(option.label)}</option>`
+    ).join("");
+    return `<select name="${escapeHtml(name)}"${required}><option value="">Selecione</option>${options}</select>`;
+  }
+
+  if (question.type === "textarea") {
+    return `<textarea name="${escapeHtml(name)}" placeholder="${placeholder}" rows="4"${required}></textarea>`;
+  }
+
+  const allowedTypes = ["text", "tel", "email", "number"];
+  const type = allowedTypes.includes(question.type) ? question.type : "text";
+  const autocomplete = question.id === "name" ? "name" : (question.id === "whatsapp" ? "tel" : (question.id === "company" ? "organization" : "off"));
+  return `<input type="${type}" name="${escapeHtml(name)}" placeholder="${placeholder}" autocomplete="${autocomplete}"${required} />`;
+}
+
+function renderDynamicQuestions(config) {
+  dynamicQuestions.innerHTML = (config.questions || []).map((question, index) => `
+    <fieldset class="wizard-step${index === 0 ? " is-active" : ""}" data-step="${index}">
+      <label>${escapeHtml(question.label)}${questionFieldHtml(question)}</label>
+    </fieldset>
+  `).join("");
+  steps = Array.from(dynamicQuestions.querySelectorAll(".wizard-step"));
+  modalTitle.textContent = config.title || "Entre em contato";
+  modalDescription.textContent = config.description || "Preencha o formulário para continuar.";
+  submitButton.textContent = config.submit_label || "Enviar";
+  formSuccess.textContent = config.success_message || "Recebemos seu cadastro!";
+  updateWizard();
+}
+
+async function loadPublicForm() {
+  const requestedFormId = leadForm.dataset.formId || "orcamento-principal";
+  try {
+    const response = await fetch(getCrmApiUrl(`public-form.php?id=${encodeURIComponent(requestedFormId)}`), {
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) throw new Error(`Formulário indisponível (${response.status}).`);
+    const data = await response.json();
+    if (!data.ok || !Array.isArray(data.questions) || data.questions.length === 0) throw new Error("Formulário sem perguntas publicadas.");
+    formConfig = data;
+    renderDynamicQuestions(data);
+  } catch (error) {
+    stepCounter.textContent = "Formulário temporariamente indisponível.";
+    nextStepButton.disabled = true;
+    submitButton.disabled = true;
+    console.error("Não foi possível carregar o formulário.", error);
+  }
 }
 
 function getWhatsAppConfirmationUrl(payload) {
@@ -159,6 +235,15 @@ async function loadPublicConfig() {
 }
 
 function updateWizard() {
+  if (steps.length === 0) {
+    stepCounter.textContent = "Carregando formulário...";
+    progressBar.style.width = "0%";
+    nextStepButton.disabled = true;
+    prevStepButton.disabled = true;
+    submitButton.disabled = true;
+    return;
+  }
+
   steps.forEach((step, index) => {
     step.classList.toggle("is-active", index === currentStep);
   });
@@ -167,6 +252,8 @@ function updateWizard() {
   progressBar.style.width = `${progress}%`;
   stepCounter.textContent = `Pergunta ${currentStep + 1} de ${steps.length}`;
   prevStepButton.disabled = currentStep === 0;
+  nextStepButton.disabled = false;
+  submitButton.disabled = false;
   leadForm.classList.toggle("is-last-step", currentStep === steps.length - 1);
 
   const activeField = steps[currentStep].querySelector("input, select, textarea");
@@ -174,6 +261,9 @@ function updateWizard() {
 }
 
 function validateCurrentStep() {
+  if (!steps[currentStep]) {
+    return false;
+  }
   const fields = Array.from(steps[currentStep].querySelectorAll("input, select, textarea"));
   return fields.every((field) => field.reportValidity());
 }
@@ -212,15 +302,27 @@ async function sendLeadToWebhook(payload) {
   const response = await fetch(webhookUrl, {
     method: "POST",
     headers: {
+      Accept: "application/json",
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
   });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Falha ao enviar lead: ${response.status} ${errorText}`);
+  const responseText = await response.text();
+  let responseData = null;
+
+  try {
+    responseData = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    responseData = null;
   }
+
+  if (!response.ok || responseData?.ok === false) {
+    const errorMessage = responseData?.error || responseText || "Resposta inválida do CRM.";
+    throw new Error(`Falha ao enviar lead: ${response.status} ${errorMessage}`);
+  }
+
+  return responseData;
 }
 
 openButtons.forEach((button) => {
@@ -264,24 +366,31 @@ leadForm.addEventListener("submit", async (event) => {
   submitButton.textContent = "Enviando...";
 
   try {
-    await sendLeadToWebhook(payload);
+    const result = await sendLeadToWebhook(payload);
     setWhatsAppConfirmState(payload);
 
     leadForm.reset();
     currentStep = 0;
     updateWizard();
     leadForm.classList.add("is-submitted");
+    if (result?.created === false) {
+      formSuccess.textContent = "Este WhatsApp já está cadastrado no CRM. O contato existente não foi duplicado.";
+    } else {
+      formSuccess.textContent = formConfig?.success_message || "Recebemos seu cadastro! Em breve nossa equipe vai entrar em contato.";
+    }
     formSuccess.classList.add("is-visible");
 
     // Conversao: chamar aqui eventos como gtag('event', 'generate_lead') ou fbq('track', 'Lead').
   } catch (error) {
-    alert("Nao foi possivel enviar agora. Tente novamente em instantes.");
+    const errorMessage = error instanceof Error ? error.message : "Erro desconhecido.";
+    alert(`Não foi possível enviar agora.\n\n${errorMessage}`);
     console.error(error);
   } finally {
     submitButton.disabled = false;
-    submitButton.textContent = "Solicitar demonstração";
+    submitButton.textContent = formConfig?.submit_label || "Enviar";
   }
 });
 
 loadPublicConfig();
+loadPublicForm();
 updateWizard();

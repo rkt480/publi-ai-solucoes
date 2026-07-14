@@ -61,6 +61,18 @@ function crm_column_exists(PDO $pdo, string $table, string $column): bool
     return (int) $stmt->fetchColumn() > 0;
 }
 
+function crm_column_character_length(PDO $pdo, string $table, string $column): int
+{
+    $stmt = $pdo->prepare(
+        'SELECT COALESCE(CHARACTER_MAXIMUM_LENGTH, 0)
+         FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table_name AND COLUMN_NAME = :column_name
+         LIMIT 1'
+    );
+    $stmt->execute(['table_name' => $table, 'column_name' => $column]);
+    return (int) $stmt->fetchColumn();
+}
+
 function crm_ensure_crm_schema(PDO $pdo): void
 {
     static $checked = false;
@@ -76,6 +88,20 @@ function crm_ensure_crm_schema(PDO $pdo): void
             position INT NOT NULL DEFAULT 0,
             is_system TINYINT(1) NOT NULL DEFAULT 0,
             active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at DATETIME NOT NULL,
+            updated_at DATETIME NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS lead_forms (
+            id VARCHAR(32) PRIMARY KEY,
+            slug VARCHAR(100) NOT NULL UNIQUE,
+            name VARCHAR(160) NOT NULL,
+            draft_config LONGTEXT NOT NULL,
+            published_config LONGTEXT NULL,
+            status VARCHAR(20) NOT NULL DEFAULT "draft",
+            published_at DATETIME NULL,
             created_at DATETIME NOT NULL,
             updated_at DATETIME NOT NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
@@ -103,11 +129,22 @@ function crm_ensure_lead_columns(PDO $pdo): void
         'landing_path' => 'TEXT NULL AFTER referrer',
         'tags' => 'TEXT NULL AFTER notes',
         'kanban_position' => 'INT NOT NULL DEFAULT 0 AFTER status',
+        'form_id' => 'VARCHAR(32) NULL AFTER landing_path',
+        'form_answers' => 'LONGTEXT NULL AFTER form_id',
+        'lead_score' => 'INT NULL AFTER form_answers',
+        'lead_temperature' => 'VARCHAR(20) NULL AFTER lead_score',
+        'score_reasons' => 'TEXT NULL AFTER lead_temperature',
     ];
 
     foreach ($columns as $column => $definition) {
         if (!crm_column_exists($pdo, 'leads', $column)) {
             $pdo->exec(sprintf('ALTER TABLE leads ADD COLUMN %s %s', $column, $definition));
+        }
+    }
+
+    foreach (['segment', 'advertises'] as $column) {
+        if (crm_column_character_length($pdo, 'leads', $column) < 180) {
+            $pdo->exec(sprintf('ALTER TABLE leads MODIFY COLUMN %s VARCHAR(180) NULL', $column));
         }
     }
 }
@@ -416,6 +453,11 @@ function crm_create_lead(array $payload): array
         'utm_term' => trim((string) ($payload['utm_term'] ?? '')),
         'referrer' => trim((string) ($payload['referrer'] ?? '')),
         'landing_path' => trim((string) ($payload['landing_path'] ?? '')),
+        'form_id' => trim((string) ($payload['form_id'] ?? '')) ?: null,
+        'form_answers' => json_encode($payload['form_answers'] ?? [], JSON_UNESCAPED_UNICODE) ?: '[]',
+        'lead_score' => isset($payload['lead_score']) ? max(0, min(100, (int) $payload['lead_score'])) : null,
+        'lead_temperature' => trim((string) ($payload['lead_temperature'] ?? '')) ?: null,
+        'score_reasons' => json_encode($payload['score_reasons'] ?? [], JSON_UNESCAPED_UNICODE) ?: '[]',
         'status' => crm_kanban_status_exists(trim((string) ($payload['status'] ?? '')))
             ? trim((string) ($payload['status'] ?? ''))
             : 'novo',
@@ -432,9 +474,9 @@ function crm_create_lead(array $payload): array
 
     $stmt = crm_db()->prepare(
         'INSERT INTO leads
-        (id, name, whatsapp, company, segment, advertises, message, page, utm_source, utm_medium, utm_campaign, utm_content, utm_term, referrer, landing_path, status, notes, tags, whatsapp_status, whatsapp_sent_at, whatsapp_error, followup_flow_id, followup_started_at, created_at, updated_at)
+        (id, name, whatsapp, company, segment, advertises, message, page, utm_source, utm_medium, utm_campaign, utm_content, utm_term, referrer, landing_path, form_id, form_answers, lead_score, lead_temperature, score_reasons, status, notes, tags, whatsapp_status, whatsapp_sent_at, whatsapp_error, followup_flow_id, followup_started_at, created_at, updated_at)
         VALUES
-        (:id, :name, :whatsapp, :company, :segment, :advertises, :message, :page, :utm_source, :utm_medium, :utm_campaign, :utm_content, :utm_term, :referrer, :landing_path, :status, :notes, :tags, :whatsapp_status, :whatsapp_sent_at, :whatsapp_error, :followup_flow_id, :followup_started_at, :created_at, :updated_at)'
+        (:id, :name, :whatsapp, :company, :segment, :advertises, :message, :page, :utm_source, :utm_medium, :utm_campaign, :utm_content, :utm_term, :referrer, :landing_path, :form_id, :form_answers, :lead_score, :lead_temperature, :score_reasons, :status, :notes, :tags, :whatsapp_status, :whatsapp_sent_at, :whatsapp_error, :followup_flow_id, :followup_started_at, :created_at, :updated_at)'
     );
     $stmt->execute($lead);
 

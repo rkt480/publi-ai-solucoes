@@ -7,6 +7,7 @@ require_once dirname(__DIR__) . '/lib/whatsapp.php';
 require_once dirname(__DIR__) . '/lib/email.php';
 require_once dirname(__DIR__) . '/lib/meta-capi.php';
 require_once dirname(__DIR__) . '/lib/security.php';
+require_once dirname(__DIR__) . '/lib/forms.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
@@ -37,13 +38,35 @@ if (crm_throttle_is_limited('lead-submit', 'public-form', 6, 600)) {
     exit;
 }
 
-$required = ['name', 'whatsapp', 'company', 'segment', 'advertises', 'message'];
+$formId = trim((string) ($payload['form_id'] ?? ''));
 
-foreach ($required as $field) {
-    if (trim((string) ($payload[$field] ?? '')) === '') {
+if ($formId !== '') {
+    $form = crm_find_form($formId, true);
+
+    if ($form === null) {
         http_response_code(422);
-        echo json_encode(['ok' => false, 'error' => "Campo obrigatório: {$field}."]);
+        echo json_encode(['ok' => false, 'error' => 'Formulário inválido ou não publicado.']);
         exit;
+    }
+
+    $prepared = crm_prepare_form_submission($form, $payload);
+
+    if (($prepared['ok'] ?? false) !== true) {
+        http_response_code(422);
+        echo json_encode(['ok' => false, 'error' => (string) ($prepared['error'] ?? 'Respostas inválidas.')]);
+        exit;
+    }
+
+    $payload = $prepared['payload'];
+} else {
+    $required = ['name', 'whatsapp', 'company', 'segment', 'advertises', 'message'];
+
+    foreach ($required as $field) {
+        if (trim((string) ($payload[$field] ?? '')) === '') {
+            http_response_code(422);
+            echo json_encode(['ok' => false, 'error' => "Campo obrigatório: {$field}."]);
+            exit;
+        }
     }
 }
 
@@ -104,6 +127,8 @@ echo json_encode([
     'ok' => true,
     'lead_id' => $lead['id'],
     'created' => (bool) ($leadResult['created'] ?? false),
+    'score' => $lead['lead_score'] ?? null,
+    'temperature' => $lead['lead_temperature'] ?? null,
     'whatsapp' => $whatsappResult,
     'email' => $emailResult,
     'meta' => $metaResult,

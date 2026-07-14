@@ -14,7 +14,30 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Oswald:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      const selectedLayout = new URLSearchParams(window.location.search).get("layout");
+      if (selectedLayout === "clean") {
+        document.documentElement.classList.add("layout-clean");
+      }
+      if (selectedLayout === "premium") {
+        document.documentElement.classList.add("layout-premium");
+      }
+      if (selectedLayout === "signature" || selectedLayout === null) {
+        document.documentElement.classList.add("layout-signature");
+      }
+    </script>
     <link rel="stylesheet" href="./styles.css?v=20260701-1900" />
+    <link rel="stylesheet" href="./styles-clean.css?v=20260708-1" />
+    <link rel="stylesheet" href="./styles-premium.css?v=20260709-1" />
+    <link rel="stylesheet" href="./styles-signature.css?v=20260711-4" />
 
     <!-- Pixel/tag de conversao: inserir aqui scripts do Google Ads, Meta Pixel, GA4 ou Tag Manager. -->
   </head>
@@ -32,10 +55,273 @@
     </header>
 
     <main>
+      <section class="signature-landing" id="signature">
+        <div class="signature-hero" id="inicio-signature">
+          <div class="signature-hero-copy">
+            <h1>
+              Capte leads.
+              <span>Venda mais.</span>
+              Controle tudo.
+            </h1>
+            <p>
+              Landing pages profissionais conectadas a um CRM simples, com notificação automática
+              por WhatsApp ou e-mail para sua equipe responder no momento certo.
+            </p>
+
+            <div class="signature-actions">
+              <a class="signature-btn signature-btn-primary" href="#lead-modal" data-open-form>
+                Quero ver uma demonstração
+                <span>›</span>
+              </a>
+              <a class="signature-btn signature-btn-ghost" href="#oferta-signature">
+                Explorar estrutura
+              </a>
+            </div>
+
+            <div class="signature-mini-proof" aria-label="Benefícios principais">
+              <span>✦ Lead captado</span>
+              <span>✦ CRM organizado</span>
+              <span>✦ Aviso imediato</span>
+            </div>
+          </div>
+
+          <div class="signature-visual" aria-label="Painel da operação comercial Publi AI">
+            <div class="signature-light-beam"></div>
+            <div class="signature-dashboard">
+              <div class="dashboard-topbar">
+                <span class="dashboard-brandmark">P</span>
+                <span>OPERAÇÃO COMERCIAL</span>
+                <span class="dashboard-live"><i></i> AO VIVO</span>
+              </div>
+              <div class="dashboard-heading">
+                <div>
+                  <small>Visão geral</small>
+                  <strong>Seu funil em um só lugar</strong>
+                </div>
+                <span class="dashboard-date">Hoje</span>
+              </div>
+              <div class="dashboard-metrics">
+                <div><small>Total de leads</small><strong>42</strong><em>no CRM</em></div>
+                <div><small>Novos</small><strong>18</strong><em>aguardando ação</em></div>
+                <div><small>Em contato</small><strong>12</strong><em>em acompanhamento</em></div>
+              </div>
+              <div class="dashboard-flow">
+                <div class="flow-caption"><span>Fluxo de entrada</span><small>últimas 24h</small></div>
+                <div class="flow-steps">
+                  <div class="flow-step"><span>01</span><strong>Anúncio</strong><small>interesse</small></div>
+                  <b></b>
+                  <div class="flow-step"><span>02</span><strong>Landing page</strong><small>formulário</small></div>
+                  <b></b>
+                  <div class="flow-step"><span>03</span><strong>CRM</strong><small>organizado</small></div>
+                </div>
+              </div>
+              <div class="dashboard-footer">
+                <div><small>Último lead captado</small><strong>Marina Souza</strong></div>
+                <span>WhatsApp <b>agora</b></span>
+              </div>
+            </div>
+            <div class="signature-glass-card">
+              <span>Notificação enviada</span>
+              <strong>Novo lead recebido</strong>
+              <p>Marina Souza • WhatsApp</p>
+              <small>CRM atualizado automaticamente</small>
+            </div>
+          </div>
+        </div>
+
+        <section class="signature-how" id="demo-signature" aria-labelledby="signature-how-title">
+          <div class="signature-how-heading">
+            <p class="signature-kicker">Demonstração</p>
+            <h2 id="signature-how-title">Veja como funciona na prática</h2>
+            <p>
+              Um fluxo simples para captar, organizar e acompanhar oportunidades sem depender de
+              planilhas soltas.
+            </p>
+          </div>
+
+          <div class="signature-how-window">
+            <div class="how-window-bar" aria-hidden="true">
+              <i></i><i></i><i></i>
+              <span>operação comercial</span>
+            </div>
+            <div class="signature-how-steps">
+              <article>
+                <span class="how-step-number">1</span>
+                <div>
+                  <strong>O visitante preenche o formulário da landing page</strong>
+                  <p>O interesse chega com os dados certos para a equipe continuar a conversa.</p>
+                </div>
+              </article>
+              <article>
+                <span class="how-step-number">2</span>
+                <div>
+                  <strong>O lead entra automaticamente no CRM</strong>
+                  <p>O contato fica centralizado, com origem e etapa organizadas para acompanhamento.</p>
+                </div>
+              </article>
+              <article>
+                <span class="how-step-number">3</span>
+                <div>
+                  <strong>A equipe recebe uma notificação no WhatsApp ou e-mail</strong>
+                  <p>O responsável sabe que há uma nova oportunidade e pode agir sem procurar em várias conversas.</p>
+                </div>
+              </article>
+              <article>
+                <span class="how-step-number">4</span>
+                <div>
+                  <strong>O comercial acompanha o lead até a venda</strong>
+                  <p>Cada avanço fica registrado para a equipe saber o próximo passo e não perder o contexto.</p>
+                </div>
+              </article>
+            </div>
+            <a class="signature-btn signature-btn-primary" href="#lead-modal" data-open-form>
+              Quero esse fluxo na minha empresa
+              <span>›</span>
+            </a>
+          </div>
+        </section>
+
+        <div class="signature-mid-block" id="oferta-signature">
+          <div class="signature-promise">
+            <p class="signature-kicker">Sua empresa pode vender mais.</p>
+            <h2>Nós mostramos o caminho e montamos a estrutura.</h2>
+            <p>
+              Se hoje os interessados chegam pelo formulário, WhatsApp ou anúncios e acabam se
+              perdendo no atendimento, a Publi AI cria uma operação simples para captar, avisar e
+              acompanhar cada oportunidade.
+            </p>
+            <ul>
+              <li>Landing page com narrativa focada em conversão</li>
+              <li>Formulário estratégico para qualificar o contato</li>
+              <li>CRM para centralizar leads e etapas comerciais</li>
+              <li>Notificações automáticas para acelerar o atendimento</li>
+              <li>Base preparada para tags, campanhas e mensuração</li>
+            </ul>
+          </div>
+
+          <article class="signature-offer-card">
+            <div class="offer-crown">◆</div>
+            <p>Estrutura Publi AI</p>
+            <h3>Landing page + CRM + automação</h3>
+            <ul>
+              <li>Design premium responsivo</li>
+              <li>Captação de leads organizada</li>
+              <li>Notificação por WhatsApp ou e-mail</li>
+              <li>Configuração inicial completa</li>
+              <li>Pronta para tráfego pago</li>
+            </ul>
+            <a class="signature-btn signature-btn-primary" href="#lead-modal" data-open-form>
+              Quero essa estrutura
+              <span>›</span>
+            </a>
+          </article>
+        </div>
+
+        <div class="signature-stats" aria-label="Resumo da estrutura">
+          <article>
+            <strong>R$ 997+</strong>
+            <span>estrutura inicial</span>
+          </article>
+          <article>
+            <strong>24/7</strong>
+            <span>captação ativa</span>
+          </article>
+          <article>
+            <strong>100%</strong>
+            <span>responsivo</span>
+          </article>
+          <article>
+            <strong>1</strong>
+            <span>missão: não perder leads</span>
+          </article>
+        </div>
+
+        <div class="signature-programs">
+          <p class="signature-kicker">Escolha sua base comercial</p>
+          <h2>Programas e entregas</h2>
+          <div class="signature-program-grid">
+            <article>
+              <span>◎</span>
+              <h3>Landing page premium</h3>
+              <p>Página de campanha com promessa clara, prova, oferta e CTA.</p>
+            </article>
+            <article>
+              <span>▣</span>
+              <h3>CRM integrado</h3>
+              <p>Leads centralizados para acompanhar contato, proposta e venda.</p>
+            </article>
+            <article>
+              <span>✦</span>
+              <h3>Automação de aviso</h3>
+              <p>Notificação para WhatsApp ou e-mail assim que o lead entra.</p>
+            </article>
+            <article>
+              <span>↗</span>
+              <h3>Base para anúncios</h3>
+              <p>Estrutura preparada para tags, origem do lead e campanhas.</p>
+            </article>
+          </div>
+          <a class="signature-btn signature-btn-ghost" href="#lead-modal" data-open-form>
+            Ver demonstração completa
+          </a>
+        </div>
+
+        <div class="signature-stories">
+          <p class="signature-kicker">Menos caos. Mais controle.</p>
+          <h2>O que muda na prática</h2>
+          <div class="signature-story-grid">
+            <article>
+              <div class="story-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img" focusable="false">
+                  <rect x="5" y="4" width="14" height="16" rx="2"></rect>
+                  <path d="M9 4.5h6M9 9h6M9 13h6M9 17h3"></path>
+                </svg>
+              </div>
+              <p>O lead deixa de ficar perdido em conversas soltas e entra em um fluxo comercial.</p>
+              <strong>Controle de atendimento</strong>
+            </article>
+            <article>
+              <div class="story-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img" focusable="false">
+                  <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4"></path>
+                </svg>
+              </div>
+              <p>A equipe recebe o aviso rápido e consegue falar com o interessado ainda quente.</p>
+              <strong>Velocidade de resposta</strong>
+            </article>
+            <article>
+              <div class="story-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" role="img" focusable="false">
+                  <path d="M4 19V5M4 19h16"></path>
+                  <path d="m7 15 3-4 3 2 5-6"></path>
+                  <path d="M15 7h3v3"></path>
+                </svg>
+              </div>
+              <p>Você entende melhor quais campanhas trazem oportunidades e onde agir primeiro.</p>
+              <strong>Visão comercial</strong>
+            </article>
+          </div>
+        </div>
+
+        <div class="signature-final">
+          <div>
+            <p class="signature-kicker">Seu próximo lead pode estar esperando.</p>
+            <h2>Sua estrutura comercial pode começar agora.</h2>
+          </div>
+          <a class="signature-btn signature-btn-primary" href="#lead-modal" data-open-form>
+            Solicitar demonstração
+            <span>›</span>
+          </a>
+        </div>
+      </section>
+
       <section class="hero section" id="inicio">
         <div class="hero-content">
           <p class="eyebrow">Landing page + CRM + notificações automáticas</p>
-          <h1>Sua empresa recebe leads. O problema é que muitos se perdem no caminho.</h1>
+          <h1>
+            Sua empresa recebe leads. O problema é que
+            <em class="premium-em">muitos se perdem no caminho.</em>
+          </h1>
           <p class="hero-text">
             Criamos uma landing page estratégica conectada a um CRM simples, com notificações
             automáticas por WhatsApp ou e-mail para sua equipe responder mais rápido e acompanhar
@@ -273,11 +559,11 @@
         </button>
         <div class="modal-copy">
           <p class="eyebrow">Solicite seu orçamento</p>
-          <h2 id="modalTitle">Vamos marcar sua demonstração</h2>
-          <p>Responda uma pergunta por vez. No final, recebemos seu cadastro para contato.</p>
+          <h2 id="modalTitle">VAMOS MARCAR SUA DEMONSTRAÇÃO</h2>
+          <p id="modalDescription">Responda uma pergunta por vez. No final, recebemos seu cadastro para contato.</p>
         </div>
 
-        <form class="lead-form wizard-form" id="leadForm">
+        <form class="lead-form wizard-form" id="leadForm" data-form-id="orcamento-principal">
           <!-- Envio via API/webhook: a funcao getWebhookUrl() no script.js escolhe o endpoint local ou online. -->
           <!-- Integracao com CRM: mapear estes campos para o CRM escolhido antes de publicar. -->
           <!-- Integracao WhatsApp/e-mail: disparar notificacao no backend ou ferramenta de automacao. -->
@@ -285,69 +571,8 @@
           <div class="wizard-progress" aria-hidden="true">
             <span id="progressBar"></span>
           </div>
-          <p class="wizard-counter" id="stepCounter">Pergunta 1 de 6</p>
-
-          <fieldset class="wizard-step is-active" data-step="0">
-            <label>
-              Qual é o seu nome?
-              <input type="text" name="name" placeholder="Seu nome" required />
-            </label>
-          </fieldset>
-
-          <fieldset class="wizard-step" data-step="1">
-            <label>
-              Qual é o seu WhatsApp?
-              <input type="tel" name="whatsapp" placeholder="(00) 00000-0000" required />
-            </label>
-          </fieldset>
-
-          <fieldset class="wizard-step" data-step="2">
-            <label>
-              Qual é o nome da sua empresa?
-              <input type="text" name="company" placeholder="Nome da empresa" required />
-            </label>
-          </fieldset>
-
-          <fieldset class="wizard-step" data-step="3">
-            <label>
-              Hoje você já tem site ou landing page?
-              <select name="segment" required>
-                <option value="">Selecione</option>
-                <option value="Não tenho">Não tenho</option>
-                <option value="Tenho, mas não gera leads">Tenho, mas não gera leads</option>
-                <option value="Tenho e quero melhorar">Tenho e quero melhorar</option>
-                <option value="Estou começando agora">Estou começando agora</option>
-              </select>
-            </label>
-          </fieldset>
-
-          <fieldset class="wizard-step" data-step="4">
-            <label>
-              Como você controla os leads que chegam hoje?
-              <select name="advertises" required>
-                <option value="">Selecione</option>
-                <option value="Só pelo WhatsApp">Só pelo WhatsApp</option>
-                <option value="Planilha">Planilha</option>
-                <option value="CRM">CRM</option>
-                <option value="Não tenho controle organizado">Não tenho controle organizado</option>
-                <option value="Recebo poucos leads ainda">Recebo poucos leads ainda</option>
-              </select>
-            </label>
-          </fieldset>
-
-          <fieldset class="wizard-step" data-step="5">
-            <label>
-              O que você mais precisa melhorar hoje?
-              <select name="message" required>
-                <option value="">Selecione</option>
-                <option value="Captar mais leads">Captar mais leads</option>
-                <option value="Responder os leads mais rápido">Responder os leads mais rápido</option>
-                <option value="Organizar os contatos">Organizar os contatos</option>
-                <option value="Acompanhar propostas e vendas">Acompanhar propostas e vendas</option>
-                <option value="Criar uma estrutura para anunciar">Criar uma estrutura para anunciar</option>
-              </select>
-            </label>
-          </fieldset>
+          <p class="wizard-counter" id="stepCounter">Carregando formulário...</p>
+          <div id="dynamicQuestions"></div>
 
           <div class="wizard-actions">
             <button class="btn btn-secondary" type="button" id="prevStep">Voltar</button>
@@ -370,8 +595,9 @@
     <footer class="site-footer">
       <span>Publi AI Soluções</span>
       <span>Landing pages, sites e CRM para captação comercial.</span>
+      <span>CNPJ: 42.082.415/0001-00</span>
     </footer>
 
-    <script src="./script.js?v=20260701-2005"></script>
+    <script src="./script.js?v=20260711-crm-route-2"></script>
   </body>
 </html>

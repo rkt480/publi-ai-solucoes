@@ -13,6 +13,7 @@ $googleConnected = ($_GET['google_connected'] ?? '') === '1';
 $googleError = (string) ($_GET['google_error'] ?? '');
 $error = '';
 $successMessage = '';
+$metaPhoneNumbers = [];
 $settings = crm_read_settings();
 $whatsappNumber = (string) ($settings['whatsapp_number'] ?? '');
 $whatsappProvider = crm_whatsapp_provider();
@@ -55,6 +56,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $successMessage = 'Número registrado na Meta Cloud API com sucesso.';
         } else {
             $error = 'Falha ao registrar número na Meta Cloud API: ' . (string) ($registerResult['error'] ?? 'Erro desconhecido.');
+        }
+    }
+
+    if ($settingsSection === 'whatsapp_list_numbers') {
+        $listResult = meta_whatsapp_list_phone_numbers();
+
+        if (($listResult['ok'] ?? false) === true) {
+            $response = $listResult['response'] ?? [];
+            $data = is_array($response) ? ($response['data'] ?? []) : [];
+            $metaPhoneNumbers = is_array($data) ? $data : [];
+            $successMessage = 'Consulta de números concluída.';
+        } else {
+            $error = 'Falha ao consultar números da WABA: ' . (string) ($listResult['error'] ?? 'Erro desconhecido.');
         }
     }
 
@@ -142,7 +156,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($error === '' && !in_array($settingsSection, ['whatsapp_test', 'whatsapp_register'], true)) {
+    if ($error === '' && !in_array($settingsSection, ['whatsapp_test', 'whatsapp_register', 'whatsapp_list_numbers'], true)) {
         crm_write_settings($settings);
         header('Location: settings.php?saved=1');
         exit;
@@ -322,6 +336,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     Registrar número na Meta Cloud API
                   </button>
                 </form>
+
+                <form class="integration-test-form" method="post">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="whatsapp_list_numbers" />
+                  <button class="integration-test" type="submit">
+                    Consultar números da WABA pela Meta
+                  </button>
+                </form>
+
+                <?php if ($metaPhoneNumbers !== []): ?>
+                  <div class="settings-subgroup">
+                    <div>
+                      <p class="integration-kicker">Meta Cloud API</p>
+                      <h3>Números encontrados na WABA</h3>
+                    </div>
+                    <?php foreach ($metaPhoneNumbers as $phoneNumber): ?>
+                      <?php if (is_array($phoneNumber)): ?>
+                        <div class="integration-description">
+                          <strong><?= htmlspecialchars((string) ($phoneNumber['display_phone_number'] ?? 'Número sem nome')) ?></strong><br />
+                          Phone Number ID: <code><?= htmlspecialchars((string) ($phoneNumber['id'] ?? '')) ?></code><br />
+                          Nome: <?= htmlspecialchars((string) ($phoneNumber['verified_name'] ?? '-')) ?><br />
+                          Status: <?= htmlspecialchars((string) ($phoneNumber['code_verification_status'] ?? '-')) ?><br />
+                          Qualidade: <?= htmlspecialchars((string) ($phoneNumber['quality_rating'] ?? '-')) ?><br />
+                          Plataforma: <?= htmlspecialchars((string) ($phoneNumber['platform_type'] ?? '-')) ?>
+                        </div>
+                      <?php endif; ?>
+                    <?php endforeach; ?>
+                  </div>
+                <?php endif; ?>
               </section>
 
               <section class="automation-card integration-card">

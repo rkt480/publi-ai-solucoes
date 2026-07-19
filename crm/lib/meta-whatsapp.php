@@ -119,6 +119,74 @@ function meta_whatsapp_request(string $endpoint, array $payload, int $timeout = 
     return ['ok' => true, 'response' => $decoded];
 }
 
+function meta_whatsapp_get_request(string $endpoint, array $query = [], int $timeout = 20): array
+{
+    $settings = meta_whatsapp_settings();
+    $token = trim((string) $settings['access_token']);
+
+    if ($token === '') {
+        return ['ok' => false, 'error' => 'Token da Meta Cloud API não configurado.'];
+    }
+
+    $url = meta_whatsapp_graph_url($endpoint);
+
+    if ($query !== []) {
+        $url .= '?' . http_build_query($query);
+    }
+
+    $ch = curl_init($url);
+
+    if ($ch === false) {
+        return ['ok' => false, 'error' => 'Não foi possível iniciar o cURL da Meta Cloud API.'];
+    }
+
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json',
+            'Authorization: Bearer ' . $token,
+        ],
+        CURLOPT_TIMEOUT => $timeout,
+    ]);
+
+    $body = curl_exec($ch);
+    $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+    curl_close($ch);
+
+    if ($body === false || $curlError !== '') {
+        return ['ok' => false, 'error' => $curlError ?: 'Erro desconhecido no cURL da Meta Cloud API.'];
+    }
+
+    $decoded = json_decode((string) $body, true);
+
+    if ($httpCode < 200 || $httpCode >= 300) {
+        meta_whatsapp_log('Meta Cloud API erro HTTP.', [
+            'endpoint' => $endpoint,
+            'http_code' => $httpCode,
+            'response' => $decoded,
+        ]);
+
+        return ['ok' => false, 'error' => 'Meta Cloud API HTTP ' . $httpCode . ': ' . $body, 'response' => $decoded];
+    }
+
+    return ['ok' => true, 'response' => $decoded];
+}
+
+function meta_whatsapp_list_phone_numbers(): array
+{
+    $settings = meta_whatsapp_settings();
+    $businessAccountId = trim((string) $settings['business_account_id']);
+
+    if ($businessAccountId === '') {
+        return ['ok' => false, 'error' => 'WhatsApp Business Account ID não configurado.'];
+    }
+
+    return meta_whatsapp_get_request($businessAccountId . '/phone_numbers', [
+        'fields' => 'id,display_phone_number,verified_name,code_verification_status,quality_rating,platform_type',
+    ], 30);
+}
+
 function meta_whatsapp_send_text(string $number, string $text): array
 {
     $settings = meta_whatsapp_settings();

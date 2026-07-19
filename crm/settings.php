@@ -199,6 +199,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <a href="index.php">Leads</a>
             <a href="forms.php">Formulários</a>
             <a href="followups.php">Follow-up</a>
+            <a href="meta-templates.php">Modelos Meta</a>
             <a class="active" href="settings.php">Configurações</a>
           </nav>
         </header>

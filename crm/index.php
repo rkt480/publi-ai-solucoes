@@ -198,6 +198,7 @@ function lead_visible_tags(array $lead, array $tags): array
             <a class="active" href="index.php">Leads</a>
             <a href="forms.php">Formulários</a>
             <a href="followups.php">Follow-up</a>
+            <a href="meta-templates.php">Modelos Meta</a>
             <a href="settings.php">Configurações</a>
           </nav>
         </header>

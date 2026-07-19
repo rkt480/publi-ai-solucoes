@@ -65,6 +65,7 @@ $isNew = $currentForm === null;
             <a href="index.php">Leads</a>
             <a class="active" href="forms.php">Formulários</a>
             <a href="followups.php">Follow-up</a>
+            <a href="meta-templates.php">Modelos Meta</a>
             <a href="settings.php">Configurações</a>
           </nav>
         </header>

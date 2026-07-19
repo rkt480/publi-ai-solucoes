@@ -187,6 +187,74 @@ function meta_whatsapp_list_phone_numbers(): array
     ], 30);
 }
 
+function meta_whatsapp_template_name(string $name): string
+{
+    $normalized = strtolower(trim($name));
+    $normalized = preg_replace('/\s+/', '_', $normalized) ?? '';
+    $normalized = preg_replace('/[^a-z0-9_]+/', '', $normalized) ?? '';
+    $normalized = preg_replace('/_+/', '_', $normalized) ?? '';
+
+    return trim($normalized, '_');
+}
+
+function meta_whatsapp_list_templates(): array
+{
+    $settings = meta_whatsapp_settings();
+    $businessAccountId = trim((string) $settings['business_account_id']);
+
+    if ($businessAccountId === '') {
+        return ['ok' => false, 'error' => 'WhatsApp Business Account ID não configurado.'];
+    }
+
+    return meta_whatsapp_get_request($businessAccountId . '/message_templates', [
+        'fields' => 'id,name,status,category,language,components,quality_score,rejected_reason',
+        'limit' => '50',
+    ], 30);
+}
+
+function meta_whatsapp_create_template(string $name, string $category, string $language, string $body): array
+{
+    $settings = meta_whatsapp_settings();
+    $businessAccountId = trim((string) $settings['business_account_id']);
+    $normalizedName = meta_whatsapp_template_name($name);
+    $normalizedCategory = strtoupper(trim($category));
+    $normalizedLanguage = trim($language);
+    $normalizedBody = trim($body);
+    $allowedCategories = ['MARKETING', 'UTILITY', 'AUTHENTICATION'];
+
+    if ($businessAccountId === '') {
+        return ['ok' => false, 'error' => 'WhatsApp Business Account ID não configurado.'];
+    }
+
+    if ($normalizedName === '' || strlen($normalizedName) > 512) {
+        return ['ok' => false, 'error' => 'Informe um nome de modelo com letras, números ou sublinhado.'];
+    }
+
+    if (!in_array($normalizedCategory, $allowedCategories, true)) {
+        return ['ok' => false, 'error' => 'Categoria de modelo inválida.'];
+    }
+
+    if (!preg_match('/^[a-z]{2}_[A-Z]{2}$/', $normalizedLanguage)) {
+        return ['ok' => false, 'error' => 'Idioma inválido. Use formatos como pt_BR, en_US ou es_ES.'];
+    }
+
+    if ($normalizedBody === '' || strlen($normalizedBody) > 1024) {
+        return ['ok' => false, 'error' => 'Informe o texto do modelo com até 1024 caracteres.'];
+    }
+
+    return meta_whatsapp_request($businessAccountId . '/message_templates', [
+        'name' => $normalizedName,
+        'category' => $normalizedCategory,
+        'language' => $normalizedLanguage,
+        'components' => [
+            [
+                'type' => 'BODY',
+                'text' => $normalizedBody,
+            ],
+        ],
+    ], 30);
+}
+
 function meta_whatsapp_send_text(string $number, string $text): array
 {
     $settings = meta_whatsapp_settings();

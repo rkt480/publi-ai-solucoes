@@ -8,6 +8,23 @@ require_once __DIR__ . '/lib/google-calendar.php';
 
 crm_require_login();
 
+function crm_post_redirect_target(string $fallback = 'index.php'): string
+{
+    $redirectTo = trim((string) ($_POST['redirect_to'] ?? ''));
+
+    if ($redirectTo !== '' && preg_match('/^(index|whatsapp)\.php(\?[A-Za-z0-9_%=&.\-]*)?$/', $redirectTo) === 1) {
+        return $redirectTo;
+    }
+
+    return $fallback;
+}
+
+function crm_redirect_with_query(string $url, array $params): string
+{
+    $separator = str_contains($url, '?') ? '&' : '?';
+    return $url . $separator . http_build_query($params);
+}
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: index.php');
     exit;
@@ -15,8 +32,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 crm_require_valid_csrf();
 
+$redirectTarget = crm_post_redirect_target();
+
 if (!crm_google_calendar_is_connected()) {
-    header('Location: index.php?calendar_error=not_connected');
+    header('Location: ' . crm_redirect_with_query($redirectTarget, ['calendar_error' => 'not_connected']));
     exit;
 }
 
@@ -24,7 +43,7 @@ $leadId = (string) ($_POST['lead_id'] ?? '');
 $lead = crm_find_lead($leadId);
 
 if ($lead === null) {
-    header('Location: index.php?calendar_error=lead_not_found');
+    header('Location: ' . crm_redirect_with_query($redirectTarget, ['calendar_error' => 'lead_not_found']));
     exit;
 }
 
@@ -41,12 +60,12 @@ if ($title === '') {
 }
 
 if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time)) {
-    header('Location: index.php?calendar_error=invalid_datetime');
+    header('Location: ' . crm_redirect_with_query($redirectTarget, ['calendar_error' => 'invalid_datetime']));
     exit;
 }
 
 if ($attendeeEmail !== '' && filter_var($attendeeEmail, FILTER_VALIDATE_EMAIL) === false) {
-    header('Location: index.php?calendar_error=invalid_email');
+    header('Location: ' . crm_redirect_with_query($redirectTarget, ['calendar_error' => 'invalid_email']));
     exit;
 }
 
@@ -54,7 +73,7 @@ $timezone = new DateTimeZone(date_default_timezone_get());
 $start = DateTimeImmutable::createFromFormat('Y-m-d H:i', $date . ' ' . $time, $timezone);
 
 if ($start === false) {
-    header('Location: index.php?calendar_error=invalid_datetime');
+    header('Location: ' . crm_redirect_with_query($redirectTarget, ['calendar_error' => 'invalid_datetime']));
     exit;
 }
 
@@ -93,7 +112,7 @@ $result = crm_google_calendar_create_event($event, $sendUpdates && $attendeeEmai
 
 if (($result['ok'] ?? false) !== true) {
     error_log('Erro Google Agenda lead ' . $leadId . ': ' . json_encode($result, JSON_UNESCAPED_UNICODE));
-    header('Location: index.php?calendar_error=create_failed');
+    header('Location: ' . crm_redirect_with_query($redirectTarget, ['calendar_error' => 'create_failed']));
     exit;
 }
 
@@ -108,5 +127,5 @@ if ($eventLink !== '') {
 
 crm_append_lead_note($leadId, $note);
 
-header('Location: index.php?scheduled=1');
+header('Location: ' . crm_redirect_with_query($redirectTarget, ['scheduled' => '1']));
 exit;

@@ -145,6 +145,26 @@ function meta_whatsapp_send_text(string $number, string $text): array
     ]);
 }
 
+function meta_whatsapp_register_phone(string $pin): array
+{
+    $settings = meta_whatsapp_settings();
+    $phoneNumberId = trim((string) $settings['phone_number_id']);
+    $normalizedPin = preg_replace('/\D+/', '', $pin) ?? '';
+
+    if ($phoneNumberId === '') {
+        return ['ok' => false, 'error' => 'Phone Number ID da Meta Cloud API não configurado.'];
+    }
+
+    if (!preg_match('/^\d{6}$/', $normalizedPin)) {
+        return ['ok' => false, 'error' => 'Informe um PIN de 6 dígitos.'];
+    }
+
+    return meta_whatsapp_request($phoneNumberId . '/register', [
+        'messaging_product' => 'whatsapp',
+        'pin' => $normalizedPin,
+    ], 30);
+}
+
 function meta_whatsapp_render_internal_notification(array $lead): string
 {
     $config = [];

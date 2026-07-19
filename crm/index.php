@@ -172,7 +172,7 @@ function lead_visible_tags(array $lead, array $tags): array
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>CRM de Leads | <?= htmlspecialchars((string) $config['company_name']) ?></title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260714-whatsapp-sidebar" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260718-lead-card-chat-edit" />
   </head>
   <body class="leads-page">
     <div class="app-shell">
@@ -182,7 +182,12 @@ function lead_visible_tags(array $lead, array $tags): array
           <span>Publi CRM</span>
         </a>
         <nav class="sidebar-tabs" aria-label="Atalhos do CRM">
-          <a href="whatsapp.php" title="Conversas do WhatsApp">Whats</a>
+          <a href="whatsapp.php" title="Conversas do WhatsApp" aria-label="Conversas do WhatsApp">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7.4 14.8H6.2a4 4 0 0 1-4-4V7.2a4 4 0 0 1 4-4h7.1a4 4 0 0 1 4 4v.6" />
+              <path d="M10.7 8.2h6.2a4 4 0 0 1 4 4v2.7a4 4 0 0 1-4 4h-2.5L11 21v-2.1h-.3a4 4 0 0 1-4-4v-2.7a4 4 0 0 1 4-4Z" />
+            </svg>
+          </a>
         </nav>
         <a class="sidebar-exit" href="logout.php" title="Sair">Sair</a>
       </aside>
@@ -440,6 +445,17 @@ function lead_visible_tags(array $lead, array $tags): array
                     <?php endif; ?>
 
                     <div class="lead-actions">
+                      <a
+                        class="lead-chat-action"
+                        href="whatsapp.php?lead=<?= urlencode((string) ($lead['id'] ?? '')) ?>"
+                        title="Abrir conversa"
+                        aria-label="Abrir conversa do lead"
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M7.4 14.8H6.2a4 4 0 0 1-4-4V7.2a4 4 0 0 1 4-4h7.1a4 4 0 0 1 4 4v.6" />
+                          <path d="M10.7 8.2h6.2a4 4 0 0 1 4 4v2.7a4 4 0 0 1-4 4h-2.5L11 21v-2.1h-.3a4 4 0 0 1-4-4v-2.7a4 4 0 0 1 4-4Z" />
+                        </svg>
+                      </a>
                       <button class="details-toggle" type="button" data-toggle-details>Detalhes</button>
                       <form method="post" action="delete.php" onsubmit="return confirm('Excluir este lead?');">
                         <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
@@ -483,11 +499,21 @@ function lead_visible_tags(array $lead, array $tags): array
                           <section class="lead-modal-content">
                             <div class="lead-tab-panel active" data-lead-panel="dados">
                               <h3>Contato</h3>
+                              <form class="update-form lead-contact-edit" method="post" action="update.php">
+                                <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                                <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
+                                <input type="hidden" name="status" value="<?= htmlspecialchars($status) ?>" />
+                                <label>
+                                  Nome do lead
+                                  <input type="text" name="name" value="<?= htmlspecialchars((string) ($lead['name'] ?? '')) ?>" autocomplete="name" required />
+                                </label>
+                                <label>
+                                  WhatsApp
+                                  <input type="tel" name="whatsapp" value="<?= htmlspecialchars((string) ($lead['whatsapp'] ?? '')) ?>" autocomplete="tel" placeholder="55DDDNUMERO" />
+                                </label>
+                                <button type="submit">Salvar contato</button>
+                              </form>
                               <dl class="lead-details">
-                        <div>
-                          <dt>WhatsApp</dt>
-                          <dd><?= htmlspecialchars((string) ($lead['whatsapp'] ?? '')) ?></dd>
-                        </div>
                         <div>
                           <dt>Recebido em</dt>
                           <dd><?= htmlspecialchars(date('d/m/Y H:i', strtotime((string) ($lead['created_at'] ?? 'now')))) ?></dd>

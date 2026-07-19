@@ -47,6 +47,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     crm_require_valid_csrf();
     $settingsSection = (string) ($_POST['settings_section'] ?? '');
 
+    if ($settingsSection === 'whatsapp_register') {
+        $registerPin = (string) ($_POST['meta_whatsapp_register_pin'] ?? '');
+        $registerResult = meta_whatsapp_register_phone($registerPin);
+
+        if (($registerResult['ok'] ?? false) === true) {
+            $successMessage = 'Número registrado na Meta Cloud API com sucesso.';
+        } else {
+            $error = 'Falha ao registrar número na Meta Cloud API: ' . (string) ($registerResult['error'] ?? 'Erro desconhecido.');
+        }
+    }
+
     if ($settingsSection === 'whatsapp_test') {
         $testNumber = crm_whatsapp_number();
 
@@ -131,7 +142,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($error === '' && $settingsSection !== 'whatsapp_test') {
+    if ($error === '' && !in_array($settingsSection, ['whatsapp_test', 'whatsapp_register'], true)) {
         crm_write_settings($settings);
         header('Location: settings.php?saved=1');
         exit;
@@ -144,7 +155,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Configurações | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260714-whatsapp-sidebar" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260717-sidebar-axis-centered" />
   </head>
   <body class="settings-page">
     <div class="app-shell">
@@ -154,7 +165,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           <span>Publi CRM</span>
         </a>
         <nav class="sidebar-tabs" aria-label="Atalhos do CRM">
-          <a href="whatsapp.php" title="Conversas do WhatsApp">Whats</a>
+          <a href="whatsapp.php" title="Conversas do WhatsApp" aria-label="Conversas do WhatsApp">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7.4 14.8H6.2a4 4 0 0 1-4-4V7.2a4 4 0 0 1 4-4h7.1a4 4 0 0 1 4 4v.6" />
+              <path d="M10.7 8.2h6.2a4 4 0 0 1 4 4v2.7a4 4 0 0 1-4 4h-2.5L11 21v-2.1h-.3a4 4 0 0 1-4-4v-2.7a4 4 0 0 1 4-4Z" />
+            </svg>
+          </a>
         </nav>
         <a class="sidebar-exit" href="logout.php" title="Sair">Sair</a>
       </aside>
@@ -292,6 +308,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   <input type="hidden" name="settings_section" value="whatsapp_test" />
                   <button class="integration-test" type="submit">
                     Enviar teste para <?= htmlspecialchars(crm_whatsapp_number() !== '' ? crm_whatsapp_number() : 'número interno') ?>
+                  </button>
+                </form>
+
+                <form class="integration-test-form" method="post">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="whatsapp_register" />
+                  <label>
+                    PIN de 6 dígitos para registrar o número na Cloud API
+                    <input type="text" name="meta_whatsapp_register_pin" placeholder="Ex: 240719" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="off" />
+                  </label>
+                  <button class="integration-test" type="submit">
+                    Registrar número na Meta Cloud API
                   </button>
                 </form>
               </section>

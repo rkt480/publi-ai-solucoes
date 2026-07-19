@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 require_once __DIR__ . '/lib/settings.php';
+require_once __DIR__ . '/lib/forms.php';
 require_once __DIR__ . '/lib/whatsapp.php';
 
 crm_require_login();
@@ -14,8 +15,19 @@ $provider = crm_whatsapp_provider();
 $providerLabel = crm_whatsapp_provider_label($provider);
 $metaConfigured = crm_meta_whatsapp_is_configured();
 $btzapConfigured = btzap_is_configured();
+$followupFlows = crm_read_followup_flows(true);
+$googleCalendarConnected = crm_google_calendar_is_connected();
 $sent = ($_GET['sent'] ?? '') === '1';
 $sendError = trim((string) ($_GET['send_error'] ?? ''));
+$scheduled = ($_GET['scheduled'] ?? '') === '1';
+$calendarError = (string) ($_GET['calendar_error'] ?? '');
+$calendarErrorMessages = [
+    'not_connected' => 'Conecte o Google Agenda nas configurações antes de criar agendamentos.',
+    'lead_not_found' => 'Lead não encontrado para criar agendamento.',
+    'invalid_datetime' => 'Informe uma data e horário válidos para o agendamento.',
+    'invalid_email' => 'Informe um e-mail de convidado válido.',
+    'create_failed' => 'Não foi possível criar o evento no Google Agenda.',
+];
 $providerFilter = trim((string) ($_GET['provider'] ?? 'all'));
 
 if (!in_array($providerFilter, ['all', 'meta_cloud', 'btzap'], true)) {
@@ -97,6 +109,56 @@ function whatsapp_page_short_text(string $text, int $limit = 92): string
     return strlen($text) > $limit ? substr($text, 0, $limit - 3) . '...' : $text;
 }
 
+function whatsapp_page_timestamp(string $date): int
+{
+    $timestamp = strtotime($date);
+
+    return $timestamp === false ? 0 : $timestamp;
+}
+
+function whatsapp_page_latest_lead_date(array $lead): string
+{
+    $updatedAt = trim((string) ($lead['updated_at'] ?? ''));
+
+    return $updatedAt !== '' ? $updatedAt : (string) ($lead['created_at'] ?? date('Y-m-d H:i:s'));
+}
+
+function whatsapp_page_origin_summary(array $lead): string
+{
+    $source = trim((string) ($lead['utm_source'] ?? ''));
+    $medium = trim((string) ($lead['utm_medium'] ?? ''));
+    $campaign = trim((string) ($lead['utm_campaign'] ?? ''));
+
+    if ($source !== '' || $medium !== '' || $campaign !== '') {
+        return implode(' / ', array_filter([$source, $medium, $campaign], static fn(string $part): bool => $part !== ''));
+    }
+
+    return trim((string) ($lead['page'] ?? '')) !== '' ? (string) $lead['page'] : 'CRM';
+}
+
+function whatsapp_page_whatsapp_status(array $lead): string
+{
+    $status = (string) ($lead['whatsapp_status'] ?? 'pendente');
+    $labels = [
+        'pendente' => 'Pendente',
+        'notifica_enviada' => 'Notificação enviada',
+        'notifica_falhou' => 'Notificação falhou',
+        'notifica_sem_numero' => 'Número interno ausente',
+        'nao_configurado' => 'WhatsApp não configurado',
+        'falhou' => 'Falhou',
+        'enviado' => 'Mensagem enviada',
+    ];
+
+    return $labels[$status] ?? $status;
+}
+
+function whatsapp_page_lead_answer(array $lead, string $field): string
+{
+    $value = trim((string) ($lead[$field] ?? ''));
+
+    return $value !== '' ? $value : 'Não informado';
+}
+
 function whatsapp_page_messages_for_lead(array $lead): array
 {
     $provider = whatsapp_page_provider_for_lead($lead);
@@ -173,6 +235,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
 }
 
 $conversations = [];
+$conversationGroups = [];
 $providerCounts = [
     'all' => 0,
     'meta_cloud' => 0,
@@ -187,45 +250,100 @@ foreach ($leads as $lead) {
     }
 
     $leadProvider = whatsapp_page_provider_for_lead($lead);
+    $messages = whatsapp_page_messages_for_lead($lead);
+    $leadDate = whatsapp_page_latest_lead_date($lead);
 
-    if (isset($providerCounts[$leadProvider])) {
-        $providerCounts[$leadProvider]++;
+    if (!isset($conversationGroups[$whatsapp])) {
+        $conversationGroups[$whatsapp] = [
+            'lead' => $lead,
+            'lead_ids' => [],
+            'provider' => $leadProvider,
+            'messages' => [],
+            'last_at' => $leadDate,
+            'preview' => 'Sem mensagens registradas ainda.',
+        ];
     }
+
+    $conversationGroups[$whatsapp]['lead_ids'][] = (string) ($lead['id'] ?? '');
+    $conversationGroups[$whatsapp]['messages'] = array_merge($conversationGroups[$whatsapp]['messages'], $messages);
+
+    if (
+        whatsapp_page_timestamp($leadDate) > whatsapp_page_timestamp((string) $conversationGroups[$whatsapp]['last_at'])
+    ) {
+        $conversationGroups[$whatsapp]['lead'] = $lead;
+        $conversationGroups[$whatsapp]['last_at'] = $leadDate;
+    }
+
+    if (
+        $leadProvider !== 'crm'
+        && (
+            (string) $conversationGroups[$whatsapp]['provider'] === 'crm'
+            || whatsapp_page_timestamp($leadDate) >= whatsapp_page_timestamp((string) $conversationGroups[$whatsapp]['last_at'])
+        )
+    ) {
+        $conversationGroups[$whatsapp]['provider'] = $leadProvider;
+    }
+}
+
+foreach ($conversationGroups as $whatsapp => $conversation) {
+    $uniqueMessages = [];
+
+    foreach ($conversation['messages'] as $message) {
+        $messageTimestamp = whatsapp_page_timestamp((string) ($message['at'] ?? ''));
+        $key = implode('|', [
+            (string) ($message['direction'] ?? ''),
+            (string) ($message['provider'] ?? ''),
+            $messageTimestamp > 0 ? date('Y-m-d H:i', $messageTimestamp) : '',
+            trim((string) ($message['text'] ?? '')),
+        ]);
+
+        $uniqueMessages[$key] = $message;
+    }
+
+    $messages = array_values($uniqueMessages);
+    usort($messages, static fn(array $a, array $b): int => whatsapp_page_timestamp((string) $a['at']) <=> whatsapp_page_timestamp((string) $b['at']));
+    $lastMessage = end($messages);
+    $lastAt = is_array($lastMessage) ? (string) $lastMessage['at'] : (string) $conversation['last_at'];
+    $preview = is_array($lastMessage) ? (string) $lastMessage['text'] : 'Sem mensagens registradas ainda.';
+    $conversation['messages'] = $messages;
+    $conversation['last_at'] = $lastAt;
+    $conversation['preview'] = $preview;
 
     $providerCounts['all']++;
 
-    if ($providerFilter !== 'all' && $leadProvider !== $providerFilter) {
+    if (isset($providerCounts[(string) $conversation['provider']])) {
+        $providerCounts[(string) $conversation['provider']]++;
+    }
+
+    if ($providerFilter !== 'all' && (string) $conversation['provider'] !== $providerFilter) {
         continue;
     }
 
-    $messages = whatsapp_page_messages_for_lead($lead);
-    $lastMessage = end($messages);
-    $lastAt = is_array($lastMessage) ? (string) $lastMessage['at'] : (string) ($lead['updated_at'] ?? $lead['created_at'] ?? date('Y-m-d H:i:s'));
-    $preview = is_array($lastMessage) ? (string) $lastMessage['text'] : 'Sem mensagens registradas ainda.';
-
-    $conversations[] = [
-        'lead' => $lead,
-        'provider' => $leadProvider,
-        'messages' => $messages,
-        'last_at' => $lastAt,
-        'preview' => $preview,
-    ];
+    $conversations[] = $conversation;
 }
 
-usort($conversations, static fn(array $a, array $b): int => strtotime((string) $b['last_at']) <=> strtotime((string) $a['last_at']));
+usort($conversations, static fn(array $a, array $b): int => whatsapp_page_timestamp((string) $b['last_at']) <=> whatsapp_page_timestamp((string) $a['last_at']));
 
 $activeConversation = $conversations[0] ?? null;
+$requestedLead = null;
 
 if ($requestedLeadId !== '') {
+    foreach ($leads as $lead) {
+        if ((string) ($lead['id'] ?? '') === $requestedLeadId) {
+            $requestedLead = $lead;
+            break;
+        }
+    }
+
     foreach ($conversations as $conversation) {
-        if ((string) ($conversation['lead']['id'] ?? '') === $requestedLeadId) {
+        if (in_array($requestedLeadId, $conversation['lead_ids'] ?? [], true)) {
             $activeConversation = $conversation;
             break;
         }
     }
 }
 
-$activeLead = is_array($activeConversation) ? $activeConversation['lead'] : null;
+$activeLead = is_array($requestedLead) ? $requestedLead : (is_array($activeConversation) ? $activeConversation['lead'] : null);
 $activeMessages = is_array($activeConversation) ? $activeConversation['messages'] : [];
 $activeProvider = is_array($activeConversation) ? (string) $activeConversation['provider'] : $provider;
 ?>
@@ -236,202 +354,348 @@ $activeProvider = is_array($activeConversation) ? (string) $activeConversation['
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>WhatsApp | Publi CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260714-whatsapp-sidebar" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260718-whatsapp-lead-panel-2" />
   </head>
-  <body class="whatsapp-page">
-    <div class="app-shell">
+  <body class="whatsapp-page whatsapp-crm-page">
+    <main class="wa-web-shell" aria-label="Atendimento WhatsApp do CRM">
       <aside class="sidebar" aria-label="Navegação do CRM">
         <a class="brand" href="index.php" aria-label="Início">
           <span class="brand-mark">P</span>
           <span>Publi CRM</span>
         </a>
         <nav class="sidebar-tabs" aria-label="Atalhos do CRM">
-          <a class="active" href="whatsapp.php" title="Conversas do WhatsApp">Whats</a>
+          <a class="active" href="whatsapp.php" title="Conversas do WhatsApp" aria-label="Conversas do WhatsApp">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7.4 14.8H6.2a4 4 0 0 1-4-4V7.2a4 4 0 0 1 4-4h7.1a4 4 0 0 1 4 4v.6" />
+              <path d="M10.7 8.2h6.2a4 4 0 0 1 4 4v2.7a4 4 0 0 1-4 4h-2.5L11 21v-2.1h-.3a4 4 0 0 1-4-4v-2.7a4 4 0 0 1 4-4Z" />
+            </svg>
+          </a>
         </nav>
         <a class="sidebar-exit" href="logout.php" title="Sair">Sair</a>
       </aside>
 
-      <div class="workspace">
-        <header class="topbar">
-          <nav class="topbar-nav" aria-label="Áreas do CRM">
-            <a href="index.php">Leads</a>
-            <a href="forms.php">Formulários</a>
-            <a class="active" href="whatsapp.php">WhatsApp</a>
-            <a href="followups.php">Follow-up</a>
-            <a href="settings.php">Configurações</a>
-          </nav>
+      <aside class="wa-inbox" aria-label="Lista de conversas">
+        <header class="wa-inbox-header">
+          <h1>WhatsApp</h1>
         </header>
 
-        <header class="app-header">
-          <div>
-            <p class="eyebrow">Atendimento conectado</p>
-            <h1>Conversas do WhatsApp</h1>
+        <?php if ($sent): ?>
+          <div class="wa-toast success">Mensagem enviada.</div>
+        <?php endif; ?>
+
+        <?php if ($sendError !== ''): ?>
+          <div class="wa-toast"><?= htmlspecialchars($sendError) ?></div>
+        <?php endif; ?>
+
+        <?php if ($scheduled): ?>
+          <div class="wa-toast success">Agendamento criado no Google Agenda.</div>
+        <?php endif; ?>
+
+        <?php if ($calendarError !== ''): ?>
+          <div class="wa-toast"><?= htmlspecialchars($calendarErrorMessages[$calendarError] ?? 'Erro ao criar agendamento.') ?></div>
+        <?php endif; ?>
+
+        <label class="wa-search">
+          <span>⌕</span>
+          <input type="search" placeholder="Pesquisar ou começar uma nova conversa" data-wa-search />
+        </label>
+
+        <nav class="wa-provider-tabs" aria-label="Filtro por API">
+          <a class="<?= $providerFilter === 'all' ? 'active' : '' ?>" href="whatsapp.php">Tudo <strong><?= (int) $providerCounts['all'] ?></strong></a>
+          <a class="<?= $providerFilter === 'meta_cloud' ? 'active' : '' ?>" href="whatsapp.php?provider=meta_cloud">Oficial <strong><?= (int) $providerCounts['meta_cloud'] ?></strong></a>
+          <a class="<?= $providerFilter === 'btzap' ? 'active' : '' ?>" href="whatsapp.php?provider=btzap">Não oficial <strong><?= (int) $providerCounts['btzap'] ?></strong></a>
+        </nav>
+
+        <div class="wa-chat-list">
+          <?php if (count($conversations) === 0): ?>
+            <div class="wa-empty-list">
+              <strong>Nenhuma conversa</strong>
+              <span>As mensagens recebidas pelos webhooks da Meta ou BTZap aparecem aqui.</span>
+            </div>
+          <?php endif; ?>
+
+          <?php foreach ($conversations as $conversation): ?>
+            <?php $lead = $conversation['lead']; ?>
+            <?php $leadId = (string) ($lead['id'] ?? ''); ?>
+            <?php $isActive = is_array($activeLead) && in_array((string) ($activeLead['id'] ?? ''), $conversation['lead_ids'] ?? [], true); ?>
+            <?php $leadName = (string) ($lead['name'] ?? 'Contato WhatsApp'); ?>
+            <a
+              class="wa-chat-item <?= $isActive ? 'active' : '' ?>"
+              href="whatsapp.php?provider=<?= htmlspecialchars($providerFilter) ?>&lead=<?= htmlspecialchars($leadId) ?>"
+              data-wa-chat
+              data-search="<?= htmlspecialchars(strtolower($leadName . ' ' . (string) ($lead['whatsapp'] ?? '') . ' ' . (string) $conversation['preview'])) ?>"
+            >
+              <span class="wa-avatar"><?= htmlspecialchars(strtoupper(substr(trim($leadName) ?: 'C', 0, 1))) ?></span>
+              <span class="wa-chat-summary">
+                <strong><?= htmlspecialchars($leadName) ?></strong>
+                <small><?= htmlspecialchars(whatsapp_page_short_text((string) $conversation['preview'])) ?></small>
+              </span>
+              <span class="wa-chat-meta">
+                <time><?= htmlspecialchars(whatsapp_page_time_label((string) $conversation['last_at'])) ?></time>
+                <em class="<?= htmlspecialchars(whatsapp_page_provider_badge_class((string) $conversation['provider'])) ?>">
+                  <?= htmlspecialchars(whatsapp_page_provider_label((string) $conversation['provider'])) ?>
+                </em>
+              </span>
+            </a>
+          <?php endforeach; ?>
+        </div>
+      </aside>
+
+      <section class="wa-thread" aria-label="Conversa selecionada">
+        <?php if (!is_array($activeLead)): ?>
+          <div class="wa-no-thread">
+            <h2>Selecione uma conversa</h2>
+            <p>Quando uma mensagem chegar pelo webhook, a conversa aparece nesta tela.</p>
           </div>
-          <nav>
-            <a href="settings.php">Configurar APIs</a>
-          </nav>
-        </header>
+        <?php else: ?>
+          <header class="wa-thread-header">
+            <span class="wa-avatar large"><?= htmlspecialchars(strtoupper(substr(trim((string) ($activeLead['name'] ?? 'C')) ?: 'C', 0, 1))) ?></span>
+            <div>
+              <h2><?= htmlspecialchars((string) ($activeLead['name'] ?? 'Contato WhatsApp')) ?></h2>
+              <p><?= htmlspecialchars(crm_normalize_lead_whatsapp((string) ($activeLead['whatsapp'] ?? ''))) ?> · <?= htmlspecialchars($activeProvider === 'meta_cloud' ? 'API oficial' : ($activeProvider === 'btzap' ? 'API não oficial' : 'CRM')) ?></p>
+            </div>
+          </header>
 
-        <main class="dashboard whatsapp-dashboard">
-          <?php if ($sent): ?>
-            <div class="alert success">Mensagem enviada e registrada na conversa.</div>
-          <?php endif; ?>
+          <div class="wa-message-surface">
+            <div class="wa-day-chip">Histórico do CRM</div>
 
-          <?php if ($sendError !== ''): ?>
-            <div class="alert"><?= htmlspecialchars($sendError) ?></div>
-          <?php endif; ?>
+            <?php if (count($activeMessages) === 0): ?>
+              <div class="wa-message wa-message-note">
+                <p>Este contato ainda não tem mensagens registradas. Envie uma mensagem para iniciar o histórico.</p>
+              </div>
+            <?php endif; ?>
 
-          <section class="whatsapp-console" aria-label="Conversas do WhatsApp">
-            <aside class="wa-inbox" aria-label="Lista de conversas">
-              <header class="wa-inbox-header">
-                <div>
-                  <p class="eyebrow">Inbox</p>
-                  <h2>Conversas</h2>
-                </div>
-                <span><?= count($conversations) ?></span>
-              </header>
+            <?php foreach ($activeMessages as $message): ?>
+              <article class="wa-message wa-message-<?= htmlspecialchars((string) $message['direction']) ?>">
+                <p><?= nl2br(htmlspecialchars((string) $message['text'])) ?></p>
+                <footer>
+                  <span><?= htmlspecialchars((string) $message['label']) ?></span>
+                  <time><?= htmlspecialchars(whatsapp_page_time_label((string) $message['at'])) ?></time>
+                </footer>
+              </article>
+            <?php endforeach; ?>
+          </div>
 
-              <nav class="wa-provider-tabs" aria-label="Filtro por API">
-                <a class="<?= $providerFilter === 'all' ? 'active' : '' ?>" href="whatsapp.php">Todas <strong><?= (int) $providerCounts['all'] ?></strong></a>
-                <a class="<?= $providerFilter === 'meta_cloud' ? 'active' : '' ?>" href="whatsapp.php?provider=meta_cloud">Oficial <strong><?= (int) $providerCounts['meta_cloud'] ?></strong></a>
-                <a class="<?= $providerFilter === 'btzap' ? 'active' : '' ?>" href="whatsapp.php?provider=btzap">Não oficial <strong><?= (int) $providerCounts['btzap'] ?></strong></a>
-              </nav>
+          <form class="wa-composer" method="post" action="send-chat-message.php">
+            <button type="button" title="Adicionar">+</button>
+            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+            <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
+            <input type="hidden" name="provider_filter" value="<?= htmlspecialchars($providerFilter) ?>" />
+            <textarea name="message" rows="1" maxlength="2000" placeholder="Digite uma mensagem" required></textarea>
+            <button type="submit" title="Enviar mensagem">Enviar</button>
+          </form>
+        <?php endif; ?>
+      </section>
 
-              <div class="wa-chat-list">
-                <?php if (count($conversations) === 0): ?>
-                  <div class="wa-empty-list">
-                    <strong>Nenhuma conversa</strong>
-                    <span>As mensagens recebidas pelos webhooks da Meta ou BTZap aparecem aqui.</span>
+      <aside class="wa-lead-panel" aria-label="Informações e recursos do lead">
+        <?php if (!is_array($activeLead)): ?>
+          <section class="wa-lead-panel-empty">
+            <h2>Lead</h2>
+            <p>Selecione uma conversa para visualizar os dados comerciais.</p>
+          </section>
+        <?php else: ?>
+          <?php $activeLeadTags = crm_decode_lead_tags($activeLead); ?>
+          <?php $activeLeadAnswers = crm_decode_lead_form_answers($activeLead); ?>
+          <?php $activeLeadReturnUrl = 'whatsapp.php?provider=' . rawurlencode($providerFilter) . '&lead=' . rawurlencode((string) ($activeLead['id'] ?? '')); ?>
+          <section class="wa-lead-profile">
+            <span class="wa-avatar large"><?= htmlspecialchars(strtoupper(substr(trim((string) ($activeLead['name'] ?? 'C')) ?: 'C', 0, 1))) ?></span>
+            <div>
+              <p class="eyebrow">Lead em atendimento</p>
+              <h2><?= htmlspecialchars((string) ($activeLead['name'] ?? 'Contato WhatsApp')) ?></h2>
+              <span class="wa-provider-badge <?= htmlspecialchars(whatsapp_page_provider_badge_class($activeProvider)) ?>">
+                <?= htmlspecialchars(whatsapp_page_provider_label($activeProvider)) ?>
+              </span>
+            </div>
+          </section>
+
+          <section class="wa-lead-block">
+            <h3>Informações</h3>
+            <dl class="wa-lead-details">
+              <div>
+                <dt>WhatsApp</dt>
+                <dd><?= htmlspecialchars(crm_normalize_lead_whatsapp((string) ($activeLead['whatsapp'] ?? ''))) ?></dd>
+              </div>
+              <div>
+                <dt>Empresa</dt>
+                <dd><?= htmlspecialchars(trim((string) ($activeLead['company'] ?? '')) !== '' ? (string) $activeLead['company'] : 'Não informada') ?></dd>
+              </div>
+              <div>
+                <dt>Origem</dt>
+                <dd><?= htmlspecialchars(whatsapp_page_origin_summary($activeLead)) ?></dd>
+              </div>
+              <div>
+                <dt>Recebido em</dt>
+                <dd><?= htmlspecialchars(date('d/m/Y H:i', strtotime((string) ($activeLead['created_at'] ?? 'now')))) ?></dd>
+              </div>
+              <div>
+                <dt>Status WhatsApp</dt>
+                <dd><?= htmlspecialchars(whatsapp_page_whatsapp_status($activeLead)) ?></dd>
+              </div>
+            </dl>
+          </section>
+
+          <section class="wa-lead-block">
+            <h3>Qualificação</h3>
+            <?php if (($activeLead['lead_score'] ?? null) !== null && (string) ($activeLead['lead_score'] ?? '') !== ''): ?>
+              <div class="score-summary score-<?= htmlspecialchars((string) ($activeLead['lead_temperature'] ?? '')) ?>">
+                <strong><?= (int) $activeLead['lead_score'] ?><small>/100</small></strong>
+                <span>Lead <?= htmlspecialchars((string) ($activeLead['lead_temperature'] ?? '')) ?></span>
+              </div>
+            <?php endif; ?>
+            <dl class="wa-lead-details">
+              <?php if (count($activeLeadAnswers) > 0): ?>
+                <?php foreach (array_slice($activeLeadAnswers, 0, 4) as $answer): ?>
+                  <div>
+                    <dt><?= htmlspecialchars((string) ($answer['question'] ?? 'Pergunta')) ?></dt>
+                    <dd><?= htmlspecialchars((string) ($answer['answer'] ?? 'Não informado')) ?></dd>
                   </div>
-                <?php endif; ?>
+                <?php endforeach; ?>
+              <?php else: ?>
+                <div>
+                  <dt>Site ou landing page</dt>
+                  <dd><?= htmlspecialchars(whatsapp_page_lead_answer($activeLead, 'segment')) ?></dd>
+                </div>
+                <div>
+                  <dt>Controle dos leads</dt>
+                  <dd><?= htmlspecialchars(whatsapp_page_lead_answer($activeLead, 'advertises')) ?></dd>
+                </div>
+                <div>
+                  <dt>Maior necessidade</dt>
+                  <dd><?= htmlspecialchars(whatsapp_page_lead_answer($activeLead, 'message')) ?></dd>
+                </div>
+              <?php endif; ?>
+            </dl>
+          </section>
 
-                <?php foreach ($conversations as $conversation): ?>
-                  <?php $lead = $conversation['lead']; ?>
-                  <?php $leadId = (string) ($lead['id'] ?? ''); ?>
-                  <?php $isActive = is_array($activeLead) && (string) ($activeLead['id'] ?? '') === $leadId; ?>
-                  <a
-                    class="wa-chat-item <?= $isActive ? 'active' : '' ?>"
-                    href="whatsapp.php?provider=<?= htmlspecialchars($providerFilter) ?>&lead=<?= htmlspecialchars($leadId) ?>"
-                  >
-                    <span class="wa-avatar"><?= htmlspecialchars(strtoupper(substr(trim((string) ($lead['name'] ?? 'C')) ?: 'C', 0, 1))) ?></span>
-                    <span class="wa-chat-summary">
-                      <strong><?= htmlspecialchars((string) ($lead['name'] ?? 'Contato WhatsApp')) ?></strong>
-                      <small><?= htmlspecialchars(whatsapp_page_short_text((string) $conversation['preview'])) ?></small>
-                    </span>
-                    <span class="wa-chat-meta">
-                      <time><?= htmlspecialchars(whatsapp_page_time_label((string) $conversation['last_at'])) ?></time>
-                      <em class="<?= htmlspecialchars(whatsapp_page_provider_badge_class((string) $conversation['provider'])) ?>">
-                        <?= htmlspecialchars(whatsapp_page_provider_label((string) $conversation['provider'])) ?>
-                      </em>
-                    </span>
-                  </a>
+          <section class="wa-lead-block">
+            <h3>Tags e observações</h3>
+            <?php if (count($activeLeadTags) > 0): ?>
+              <div class="wa-lead-tags">
+                <?php foreach ($activeLeadTags as $tag): ?>
+                  <span><?= htmlspecialchars($tag) ?></span>
                 <?php endforeach; ?>
               </div>
-            </aside>
-
-            <section class="wa-thread" aria-label="Conversa selecionada">
-              <?php if (!is_array($activeLead)): ?>
-                <div class="wa-no-thread">
-                  <h2>Selecione uma conversa</h2>
-                  <p>Quando um lead tiver WhatsApp ou uma mensagem chegar pelo webhook, a conversa pode ser aberta aqui.</p>
-                </div>
-              <?php else: ?>
-                <header class="wa-thread-header">
-                  <span class="wa-avatar large"><?= htmlspecialchars(strtoupper(substr(trim((string) ($activeLead['name'] ?? 'C')) ?: 'C', 0, 1))) ?></span>
-                  <div>
-                    <h2><?= htmlspecialchars((string) ($activeLead['name'] ?? 'Contato WhatsApp')) ?></h2>
-                    <p><?= htmlspecialchars(crm_normalize_lead_whatsapp((string) ($activeLead['whatsapp'] ?? ''))) ?></p>
-                  </div>
-                  <span class="wa-provider-badge <?= htmlspecialchars(whatsapp_page_provider_badge_class($activeProvider)) ?>">
-                    <?= htmlspecialchars(whatsapp_page_provider_label($activeProvider)) ?>
-                  </span>
-                </header>
-
-                <div class="wa-message-surface">
-                  <div class="wa-day-chip">Histórico do CRM</div>
-
-                  <?php if (count($activeMessages) === 0): ?>
-                    <div class="wa-message wa-message-note">
-                      <p>Este contato ainda não tem mensagens registradas. Envie uma mensagem para iniciar o histórico.</p>
-                    </div>
-                  <?php endif; ?>
-
-                  <?php foreach ($activeMessages as $message): ?>
-                    <article class="wa-message wa-message-<?= htmlspecialchars((string) $message['direction']) ?>">
-                      <p><?= nl2br(htmlspecialchars((string) $message['text'])) ?></p>
-                      <footer>
-                        <span><?= htmlspecialchars((string) $message['label']) ?></span>
-                        <time><?= htmlspecialchars(whatsapp_page_time_label((string) $message['at'])) ?></time>
-                      </footer>
-                    </article>
-                  <?php endforeach; ?>
-                </div>
-
-                <form class="wa-composer" method="post" action="send-chat-message.php">
-                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
-                  <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-                  <input type="hidden" name="provider_filter" value="<?= htmlspecialchars($providerFilter) ?>" />
-                  <textarea name="message" rows="2" maxlength="2000" placeholder="Digite uma mensagem" required></textarea>
-                  <button type="submit" title="Enviar mensagem">Enviar</button>
-                </form>
-              <?php endif; ?>
-            </section>
-
-            <aside class="wa-context" aria-label="Status das integrações">
-              <section>
-                <p class="eyebrow">Provedor ativo</p>
-                <h2><?= htmlspecialchars($providerLabel) ?></h2>
-                <span class="wa-provider-badge <?= htmlspecialchars(whatsapp_page_provider_badge_class($provider)) ?>">
-                  <?= $provider === 'meta_cloud' ? 'Número oficial' : 'API não oficial' ?>
-                </span>
-              </section>
-
-              <section>
-                <h3>Status das APIs</h3>
-                <dl class="wa-api-status">
-                  <div>
-                    <dt>Meta Cloud API</dt>
-                    <dd><?= $metaConfigured ? 'Configurada' : 'Pendente' ?></dd>
-                  </div>
-                  <div>
-                    <dt>BTZap</dt>
-                    <dd><?= $btzapConfigured ? 'Configurada' : 'Pendente' ?></dd>
-                  </div>
-                </dl>
-              </section>
-
-              <section>
-                <h3>Webhooks de entrada</h3>
-                <label>
-                  API oficial
-                  <input type="text" readonly value="<?= htmlspecialchars($metaWebhookUrl) ?>" />
-                </label>
-                <label>
-                  API não oficial
-                  <input type="text" readonly value="<?= htmlspecialchars($btzapWebhookUrl) ?>" />
-                </label>
-              </section>
-
-              <?php if (is_array($activeLead)): ?>
-                <section>
-                  <h3>Dados do contato</h3>
-                  <dl class="wa-api-status">
-                    <div>
-                      <dt>Empresa</dt>
-                      <dd><?= htmlspecialchars(trim((string) ($activeLead['company'] ?? '')) !== '' ? (string) $activeLead['company'] : 'Não informada') ?></dd>
-                    </div>
-                    <div>
-                      <dt>Origem</dt>
-                      <dd><?= htmlspecialchars(trim((string) ($activeLead['utm_source'] ?? '')) !== '' ? (string) $activeLead['utm_source'] : (string) ($activeLead['page'] ?? 'CRM')) ?></dd>
-                    </div>
-                  </dl>
-                  <a class="secondary-action" href="index.php?q=<?= urlencode((string) ($activeLead['whatsapp'] ?? '')) ?>">Abrir no kanban</a>
-                </section>
-              <?php endif; ?>
-            </aside>
+            <?php endif; ?>
+            <form class="wa-side-form" method="post" action="update.php">
+              <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+              <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
+              <input type="hidden" name="status" value="<?= htmlspecialchars((string) ($activeLead['status'] ?? 'novo')) ?>" />
+              <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
+              <label>
+                Tags
+                <input type="text" name="tags" value="<?= htmlspecialchars(implode(', ', $activeLeadTags)) ?>" placeholder="quente, proposta, retorno" />
+              </label>
+              <label>
+                Observações comerciais
+                <textarea name="notes" rows="4" placeholder="Resumo, objeções, próximos passos..."><?= htmlspecialchars((string) ($activeLead['notes'] ?? '')) ?></textarea>
+              </label>
+              <button type="submit">Salvar</button>
+            </form>
           </section>
-        </main>
-      </div>
-    </div>
+
+          <section class="wa-lead-block">
+            <h3>Follow-up</h3>
+            <form class="wa-side-form" method="post" action="assign-followup.php">
+              <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+              <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
+              <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
+              <label>
+                Fluxo de follow-up
+                <select name="flow_id" required>
+                  <option value="">Selecione</option>
+                  <?php foreach ($followupFlows as $flow): ?>
+                    <option value="<?= (int) $flow['id'] ?>" <?= ((int) ($activeLead['followup_flow_id'] ?? 0) === (int) $flow['id']) ? 'selected' : '' ?>>
+                      <?= htmlspecialchars((string) $flow['name']) ?>
+                    </option>
+                  <?php endforeach; ?>
+                </select>
+              </label>
+              <button type="submit">Aplicar</button>
+            </form>
+          </section>
+
+          <section class="wa-lead-block">
+            <h3>Agendamento</h3>
+            <?php if (!$googleCalendarConnected): ?>
+              <p class="wa-side-note">Google Agenda ainda não conectado.</p>
+              <a class="secondary-action" href="settings.php">Configurar agenda</a>
+            <?php else: ?>
+              <form class="wa-side-form" method="post" action="schedule-lead.php">
+                <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
+                <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
+                <label>
+                  Título
+                  <input type="text" name="title" value="<?= htmlspecialchars('Reunião com ' . (string) ($activeLead['name'] ?? 'lead')) ?>" />
+                </label>
+                <label>
+                  Data
+                  <input type="date" name="event_date" value="<?= htmlspecialchars(date('Y-m-d')) ?>" required />
+                </label>
+                <label>
+                  Horário
+                  <input type="time" name="event_time" value="<?= htmlspecialchars(date('H:i', strtotime('+1 hour'))) ?>" required />
+                </label>
+                <label>
+                  Duração
+                  <select name="duration_minutes">
+                    <option value="30">30 minutos</option>
+                    <option value="45">45 minutos</option>
+                    <option value="60" selected>1 hora</option>
+                    <option value="90">1h30</option>
+                  </select>
+                </label>
+                <label>
+                  E-mail do convidado
+                  <input type="email" name="attendee_email" placeholder="cliente@email.com" autocomplete="email" />
+                </label>
+                <label>
+                  Observações
+                  <textarea name="notes" rows="3" placeholder="Assunto da reunião, proposta, próximos passos..."></textarea>
+                </label>
+                <label class="wa-checkbox-field">
+                  <input type="checkbox" name="send_updates" value="1" checked />
+                  Enviar convite pelo Google Agenda
+                </label>
+                <button type="submit">Agendar</button>
+              </form>
+            <?php endif; ?>
+          </section>
+
+          <section class="wa-lead-actions">
+            <a class="secondary-action" href="index.php?q=<?= urlencode((string) ($activeLead['whatsapp'] ?? '')) ?>">Abrir no kanban</a>
+            <a class="secondary-action" href="settings.php">Configurar WhatsApp</a>
+          </section>
+        <?php endif; ?>
+      </aside>
+    </main>
+    <script>
+      document.querySelectorAll(".wa-message-surface").forEach((surface) => {
+        surface.scrollTop = surface.scrollHeight;
+      });
+
+      const searchInput = document.querySelector("[data-wa-search]");
+
+      if (searchInput) {
+        searchInput.addEventListener("input", () => {
+          const query = searchInput.value.trim().toLocaleLowerCase("pt-BR");
+
+          document.querySelectorAll("[data-wa-chat]").forEach((chat) => {
+            chat.hidden = query !== "" && !chat.dataset.search.includes(query);
+          });
+        });
+      }
+
+      document.querySelectorAll(".wa-composer").forEach((form) => {
+        form.addEventListener("submit", () => {
+          const button = form.querySelector("button[type='submit']");
+
+          if (button) {
+            button.disabled = true;
+            button.textContent = "Enviando";
+          }
+        });
+      });
+    </script>
   </body>
 </html>

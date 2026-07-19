@@ -376,10 +376,10 @@ function btzap_send_presence(string $number): array
     ], 20);
 }
 
-function btzap_send_text(string $number, string $text): array
+function btzap_send_text(string $number, string $text, bool $usePresence = true): array
 {
     $config = btzap_config();
-    $presence = btzap_send_presence($number);
+    $presence = $usePresence ? btzap_send_presence($number) : ['ok' => true, 'skipped' => true];
 
     if (($presence['ok'] ?? false) !== true) {
         error_log('BTZap presença digitando falhou para ' . $number . ': ' . (string) ($presence['error'] ?? 'Erro desconhecido.'));

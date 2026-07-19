@@ -49,7 +49,7 @@ if ($number === '') {
 }
 
 $providerLabel = crm_whatsapp_provider_label();
-$result = crm_whatsapp_send_text($number, $message);
+$result = crm_whatsapp_send_text($number, $message, false);
 
 if (($result['ok'] ?? false) === true) {
     crm_append_lead_note(

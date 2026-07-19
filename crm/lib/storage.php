@@ -552,6 +552,20 @@ function crm_update_lead(string $id, array $updates): bool
         $params['notes'] = trim((string) ($updates['notes'] ?? ''));
     }
 
+    if (array_key_exists('name', $updates)) {
+        $name = trim((string) ($updates['name'] ?? ''));
+
+        if ($name !== '') {
+            $fields[] = 'name = :name';
+            $params['name'] = $name;
+        }
+    }
+
+    if (array_key_exists('whatsapp', $updates)) {
+        $fields[] = 'whatsapp = :whatsapp';
+        $params['whatsapp'] = crm_normalize_lead_whatsapp((string) ($updates['whatsapp'] ?? ''));
+    }
+
     if (array_key_exists('tags', $updates)) {
         $fields[] = 'tags = :tags';
         $params['tags'] = crm_encode_tags((string) ($updates['tags'] ?? ''));

@@ -54,12 +54,14 @@ a {
   position: sticky;
   top: 22px;
   display: grid;
+  justify-items: center;
+  justify-self: center;
   width: 76px;
   height: calc(100vh - 44px);
   grid-template-rows: auto 1fr auto;
   align-content: stretch;
   gap: 28px;
-  padding: 18px 12px;
+  padding: 18px 0;
   background: rgba(255, 255, 255, 0.62);
   border: 1px solid rgba(255, 255, 255, 0.78);
   border-radius: 38px;
@@ -69,6 +71,8 @@ a {
 
 .brand {
   display: grid;
+  justify-self: center;
+  width: 58px;
   place-items: center;
   gap: 8px;
   color: var(--text);
@@ -94,19 +98,22 @@ a {
   align-content: start;
   gap: 8px;
   justify-items: center;
+  justify-self: center;
+  width: 58px;
 }
 
 .sidebar-tabs a {
   display: grid;
-  width: 52px;
-  min-height: 38px;
+  width: 58px;
+  height: 58px;
+  min-height: 58px;
   place-items: center;
-  padding: 7px 5px;
-  color: #075985;
-  background: #e0f2fe;
-  border: 1px solid rgba(14, 165, 233, 0.18);
+  padding: 0;
+  color: #334155;
+  background: rgba(255, 255, 255, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 999px;
-  box-shadow: 0 10px 20px rgba(70, 83, 108, 0.06);
+  box-shadow: 0 10px 22px rgba(70, 83, 108, 0.07);
   font-size: 0.64rem;
   font-weight: 900;
   line-height: 1.05;
@@ -114,10 +121,20 @@ a {
   white-space: nowrap;
 }
 
+.sidebar-tabs a svg {
+  width: 25px;
+  height: 25px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
+}
+
 .sidebar-tabs a.active {
-  color: #065f46;
-  background: #dcfce7;
-  border-color: rgba(34, 197, 94, 0.22);
+  color: #26323c;
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(148, 163, 184, 0.24);
 }
 
 .sidebar-exit,
@@ -140,6 +157,9 @@ a {
 }
 
 .sidebar-exit {
+  justify-self: center;
+  width: 58px;
+  min-height: 58px;
   align-self: end;
   margin-top: auto;
   color: #047857;
@@ -507,6 +527,34 @@ dt {
   color: #047857;
   background: #dcfce7;
   border: 1px solid rgba(34, 197, 94, 0.18);
+}
+
+.lead-actions .lead-chat-action {
+  display: grid;
+  width: 42px;
+  min-height: 42px;
+  place-items: center;
+  padding: 0;
+  color: #334155;
+  background: rgba(255, 255, 255, 0.82);
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: 0 10px 22px rgba(70, 83, 108, 0.07);
+}
+
+.lead-actions .lead-chat-action svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
+}
+
+.lead-actions .lead-chat-action:hover {
+  color: #075985;
+  background: #e0f2fe;
+  border-color: rgba(14, 165, 233, 0.2);
 }
 
 .details-toggle,
@@ -971,6 +1019,22 @@ dd {
 .auth-card form {
   display: grid;
   gap: 12px;
+}
+
+.lead-contact-edit {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  box-shadow: 0 8px 18px rgba(70, 83, 108, 0.04);
+}
+
+.lead-contact-edit button[type="submit"] {
+  grid-column: 1 / -1;
+  width: fit-content;
 }
 
 .schedule-form {
@@ -1483,6 +1547,7 @@ textarea:focus {
 
   .lead-details,
   .lead-modal-forms,
+  .lead-contact-edit,
   .commercial-grid,
   .utility-form,
   .kanban-edit-row {
@@ -2672,9 +2737,10 @@ textarea:focus {
   }
 
   .sidebar-tabs a {
-    width: auto;
-    min-height: 40px;
-    padding-inline: 12px;
+    width: 58px;
+    height: 58px;
+    min-height: 58px;
+    padding-inline: 0;
     border-radius: 999px;
     font-size: 0.72rem;
   }
@@ -2730,5 +2796,1297 @@ textarea:focus {
 
   .wa-composer {
     grid-template-columns: 1fr;
+  }
+}
+
+/* WhatsApp Web inspired CRM inbox */
+.whatsapp-web-page {
+  min-height: 100vh;
+  overflow: hidden;
+  background: #0b0f10;
+  color: #e9edef;
+}
+
+.whatsapp-web-page button,
+.whatsapp-web-page input,
+.whatsapp-web-page textarea {
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.wa-web-shell {
+  display: grid;
+  grid-template-columns: 72px minmax(340px, 36vw) minmax(0, 1fr);
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #0b141a;
+}
+
+.wa-rail {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 20px;
+  padding: 14px 10px;
+  background: #202c33;
+  border-right: 1px solid rgba(134, 150, 160, 0.18);
+}
+
+.wa-rail-brand,
+.wa-rail-nav a,
+.wa-rail-bottom a {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: #d1d7db;
+  background: transparent;
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+.wa-rail-brand {
+  color: #111b21;
+  background: #00a884;
+}
+
+.wa-rail-nav,
+.wa-rail-bottom {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 12px;
+}
+
+.wa-rail-bottom {
+  align-content: end;
+}
+
+.wa-rail-nav a,
+.wa-rail-bottom a {
+  font-size: 1.1rem;
+}
+
+.wa-rail-nav a.active,
+.wa-rail-nav a:hover,
+.wa-rail-bottom a:hover {
+  background: #374248;
+}
+
+.wa-rail-bottom a:last-child {
+  width: auto;
+  height: 34px;
+  padding: 0 10px;
+  color: #111b21;
+  background: #00a884;
+  font-size: 0.72rem;
+}
+
+.whatsapp-web-page .wa-inbox {
+  display: grid;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  min-width: 0;
+  overflow: hidden;
+  color: #e9edef;
+  background: #111b21;
+  border-right: 1px solid rgba(134, 150, 160, 0.24);
+}
+
+.whatsapp-web-page .wa-inbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 78px;
+  padding: 18px 22px 12px;
+  background: #111b21;
+}
+
+.whatsapp-web-page .wa-inbox-header h1 {
+  margin: 0;
+  color: #e9edef;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.wa-header-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.wa-header-actions a,
+.wa-thread-actions a {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  color: #aebac1;
+  border-radius: 999px;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.wa-header-actions a:hover,
+.wa-thread-actions a:hover {
+  background: #26353d;
+}
+
+.wa-toast {
+  margin: 0 18px 10px;
+  padding: 10px 12px;
+  color: #f15c6d;
+  background: rgba(241, 92, 109, 0.12);
+  border: 1px solid rgba(241, 92, 109, 0.22);
+  border-radius: 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.wa-toast.success {
+  color: #00a884;
+  background: rgba(0, 168, 132, 0.12);
+  border-color: rgba(0, 168, 132, 0.22);
+}
+
+.wa-search {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  min-height: 54px;
+  margin: 0 22px 12px;
+  padding: 0 14px;
+  color: #8696a0;
+  background: #202c33;
+  border: 0;
+  border-radius: 999px;
+}
+
+.wa-search span {
+  font-size: 1.25rem;
+}
+
+.wa-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0;
+  color: #e9edef;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font-size: 0.96rem;
+}
+
+.wa-search input::placeholder {
+  color: #8696a0;
+}
+
+.whatsapp-web-page .wa-provider-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 22px 14px;
+}
+
+.whatsapp-web-page .wa-provider-tabs a {
+  display: inline-flex;
+  min-width: max-content;
+  min-height: 42px;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 16px;
+  color: #aebac1;
+  background: transparent;
+  border: 1px solid #303d45;
+  border-radius: 999px;
+  box-shadow: none;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.whatsapp-web-page .wa-provider-tabs a.active {
+  color: #e9edef;
+  background: #26353d;
+}
+
+.whatsapp-web-page .wa-provider-tabs strong {
+  color: #00a884;
+  font-size: 0.9rem;
+}
+
+.wa-archived {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 24px;
+  color: #8696a0;
+}
+
+.wa-archived strong {
+  color: #aebac1;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.wa-archived em {
+  color: #00a884;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.whatsapp-web-page .wa-chat-list {
+  overflow-y: auto;
+  padding: 4px 14px 18px;
+}
+
+.whatsapp-web-page .wa-chat-item {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr) auto;
+  gap: 12px;
+  min-height: 82px;
+  align-items: center;
+  padding: 10px 12px;
+  color: #e9edef;
+  border-radius: 14px;
+  transition: background 0.16s ease;
+}
+
+.whatsapp-web-page .wa-chat-item:hover,
+.whatsapp-web-page .wa-chat-item.active {
+  background: #2a3942;
+  transform: none;
+}
+
+.whatsapp-web-page .wa-avatar {
+  width: 52px;
+  height: 52px;
+  color: #e9edef;
+  background: #00a884;
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 850;
+}
+
+.whatsapp-web-page .wa-avatar.large {
+  width: 54px;
+  height: 54px;
+}
+
+.whatsapp-web-page .wa-chat-summary {
+  gap: 6px;
+}
+
+.whatsapp-web-page .wa-chat-summary strong {
+  color: #e9edef;
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+
+.whatsapp-web-page .wa-chat-summary small {
+  color: #8696a0;
+  font-size: 0.92rem;
+}
+
+.whatsapp-web-page .wa-chat-meta {
+  gap: 8px;
+}
+
+.whatsapp-web-page .wa-chat-meta time {
+  color: #aebac1;
+  font-size: 0.78rem;
+}
+
+.whatsapp-web-page .wa-chat-meta em,
+.whatsapp-web-page .wa-provider-badge {
+  min-height: 24px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 850;
+}
+
+.whatsapp-web-page .is-official {
+  color: #53bdeb;
+  background: rgba(83, 189, 235, 0.14);
+  border-color: rgba(83, 189, 235, 0.24);
+}
+
+.whatsapp-web-page .is-unofficial {
+  color: #d9b8ff;
+  background: rgba(123, 82, 171, 0.26);
+  border-color: rgba(174, 134, 218, 0.26);
+}
+
+.whatsapp-web-page .is-crm {
+  color: #aebac1;
+  background: #26353d;
+  border-color: #303d45;
+}
+
+.whatsapp-web-page .wa-thread {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  grid-template-rows: 78px minmax(0, 1fr) 84px;
+  overflow: hidden;
+  background: #0b141a;
+}
+
+.whatsapp-web-page .wa-thread-header {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 22px;
+  background: #202c33;
+  border-bottom: 1px solid rgba(134, 150, 160, 0.18);
+}
+
+.whatsapp-web-page .wa-thread-header > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.whatsapp-web-page .wa-thread-header h2 {
+  margin: 0;
+  color: #e9edef;
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+
+.whatsapp-web-page .wa-thread-header p {
+  margin: 4px 0 0;
+  color: #aebac1;
+  font-size: 0.88rem;
+}
+
+.wa-thread-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.whatsapp-web-page .wa-message-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 26px min(9vw, 116px);
+  background:
+    radial-gradient(circle at 10% 20%, rgba(134, 150, 160, 0.08) 0 2px, transparent 3px),
+    radial-gradient(circle at 60% 70%, rgba(134, 150, 160, 0.07) 0 2px, transparent 3px),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.018) 25%, transparent 25%) 0 0 / 42px 42px,
+    #0b141a;
+}
+
+.whatsapp-web-page .wa-day-chip {
+  align-self: center;
+  margin: 0 0 8px;
+  padding: 7px 13px;
+  color: #cfd8dc;
+  background: #1f2c33;
+  border-radius: 999px;
+  box-shadow: none;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.whatsapp-web-page .wa-message {
+  max-width: min(70%, 640px);
+  padding: 9px 12px 7px;
+  color: #e9edef;
+  border-radius: 10px;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.22);
+}
+
+.whatsapp-web-page .wa-message p {
+  margin: 0;
+  color: #e9edef;
+  font-size: 1.02rem;
+  line-height: 1.45;
+}
+
+.whatsapp-web-page .wa-message footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+  color: #aebac1;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.whatsapp-web-page .wa-message-incoming {
+  align-self: flex-start;
+  background: #202c33;
+  border-top-left-radius: 3px;
+}
+
+.whatsapp-web-page .wa-message-outgoing {
+  align-self: flex-end;
+  background: #005c4b;
+  border-top-right-radius: 3px;
+}
+
+.whatsapp-web-page .wa-message-note {
+  align-self: center;
+  max-width: min(82%, 720px);
+  background: #182229;
+  border: 1px solid rgba(134, 150, 160, 0.18);
+}
+
+.whatsapp-web-page .wa-composer {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background: #202c33;
+  border-top: 1px solid rgba(134, 150, 160, 0.18);
+}
+
+.whatsapp-web-page .wa-composer textarea {
+  min-height: 52px;
+  max-height: 120px;
+  padding: 15px 18px;
+  color: #e9edef;
+  background: #2a3942;
+  border: 0;
+  border-radius: 26px;
+  outline: 0;
+  resize: none;
+  font-size: 1rem;
+}
+
+.whatsapp-web-page .wa-composer textarea::placeholder {
+  color: #aebac1;
+}
+
+.whatsapp-web-page .wa-composer button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  color: #e9edef;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
+  font-weight: 800;
+}
+
+.whatsapp-web-page .wa-composer button:hover {
+  background: #374248;
+  transform: none;
+}
+
+.whatsapp-web-page .wa-composer button[type="submit"] {
+  color: #111b21;
+  background: #00a884;
+}
+
+.whatsapp-web-page .wa-no-thread,
+.whatsapp-web-page .wa-empty-list {
+  color: #aebac1;
+}
+
+.whatsapp-web-page .wa-no-thread h2,
+.whatsapp-web-page .wa-empty-list strong {
+  color: #e9edef;
+}
+
+@media (max-width: 1100px) {
+  .wa-web-shell {
+    grid-template-columns: 64px minmax(310px, 42vw) minmax(0, 1fr);
+  }
+
+  .whatsapp-web-page .wa-message-surface {
+    padding-right: 34px;
+    padding-left: 34px;
+  }
+}
+
+@media (max-width: 820px) {
+  .whatsapp-web-page {
+    overflow: auto;
+  }
+
+  .wa-web-shell {
+    grid-template-columns: 56px minmax(0, 1fr);
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .whatsapp-web-page .wa-inbox {
+    min-height: 50vh;
+  }
+
+  .whatsapp-web-page .wa-thread {
+    grid-column: 1 / -1;
+    min-height: 640px;
+  }
+}
+
+@media (max-width: 560px) {
+  .wa-web-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .wa-rail {
+    display: none;
+  }
+
+  .whatsapp-web-page .wa-inbox-header h1 {
+    font-size: 1.6rem;
+  }
+
+  .whatsapp-web-page .wa-chat-item {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .whatsapp-web-page .wa-chat-meta {
+    grid-column: 2;
+    grid-row: 2;
+    justify-items: start;
+  }
+
+  .whatsapp-web-page .wa-message {
+    max-width: 88%;
+  }
+
+  .whatsapp-web-page .wa-composer {
+    grid-template-columns: 38px minmax(0, 1fr);
+  }
+
+  .whatsapp-web-page .wa-composer button[type="submit"] {
+    grid-column: 2;
+  }
+}
+
+/* CRM themed WhatsApp conversations */
+.whatsapp-crm-page {
+  min-height: 100vh;
+  overflow: hidden;
+}
+
+.whatsapp-crm-page .wa-web-shell {
+  display: grid;
+  grid-template-columns: 92px minmax(300px, 350px) minmax(0, 1fr) minmax(280px, 330px);
+  gap: 20px;
+  width: 100vw;
+  height: 100vh;
+  padding: 22px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 18% 10%, rgba(186, 211, 255, 0.75), transparent 28%),
+    radial-gradient(circle at 72% 18%, rgba(209, 246, 237, 0.8), transparent 30%),
+    linear-gradient(135deg, #f8fafc 0%, var(--bg) 52%, #e6edf7 100%);
+}
+
+.whatsapp-crm-page .wa-rail {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 28px;
+  width: 76px;
+  height: calc(100vh - 44px);
+  padding: 18px 12px;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 38px;
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(20px);
+}
+
+.whatsapp-crm-page .wa-rail-brand {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  color: #fff;
+  background: #05070a;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-rail-nav,
+.whatsapp-crm-page .wa-rail-bottom {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 10px;
+}
+
+.whatsapp-crm-page .wa-rail-bottom {
+  align-content: end;
+}
+
+.whatsapp-crm-page .wa-rail-nav a,
+.whatsapp-crm-page .wa-rail-bottom a {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: #334155;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 999px;
+  box-shadow: 0 10px 20px rgba(70, 83, 108, 0.06);
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-rail-nav a.active,
+.whatsapp-crm-page .wa-rail-nav a:hover,
+.whatsapp-crm-page .wa-rail-bottom a:hover {
+  color: #075985;
+  background: #e0f2fe;
+  transform: translateY(-1px);
+}
+
+.whatsapp-crm-page .wa-rail-bottom a:last-child {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: #047857;
+  background: #dcfce7;
+  font-size: 0.72rem;
+}
+
+.whatsapp-crm-page .wa-inbox,
+.whatsapp-crm-page .wa-thread,
+.whatsapp-crm-page .wa-lead-panel {
+  min-width: 0;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(18px);
+}
+
+.whatsapp-crm-page .wa-inbox {
+  display: grid;
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
+  border-radius: 30px;
+}
+
+.whatsapp-crm-page .wa-thread {
+  display: grid;
+  grid-template-rows: 82px minmax(0, 1fr) auto;
+  border-radius: 30px;
+}
+
+.whatsapp-crm-page .wa-lead-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: 30px;
+}
+
+.whatsapp-crm-page .wa-inbox-header,
+.whatsapp-crm-page .wa-thread-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 20px;
+  background: rgba(255, 255, 255, 0.64);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.whatsapp-crm-page .wa-inbox-header {
+  justify-content: space-between;
+}
+
+.whatsapp-crm-page .wa-inbox-header h1,
+.whatsapp-crm-page .wa-thread-header h2 {
+  margin: 0;
+  color: var(--text);
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.whatsapp-crm-page .wa-inbox-header h1 {
+  font-size: 1.65rem;
+}
+
+.whatsapp-crm-page .wa-thread-header h2 {
+  font-size: 1.08rem;
+}
+
+.whatsapp-crm-page .wa-thread-header p {
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.whatsapp-crm-page .wa-header-actions,
+.whatsapp-crm-page .wa-thread-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.whatsapp-crm-page .wa-header-actions a,
+.whatsapp-crm-page .wa-thread-actions a {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  color: #334155;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  box-shadow: 0 10px 22px rgba(70, 83, 108, 0.07);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-header-actions a:hover,
+.whatsapp-crm-page .wa-thread-actions a:hover {
+  background: #e0f2fe;
+  transform: translateY(-1px);
+}
+
+.whatsapp-crm-page .wa-toast {
+  margin: 12px 18px 0;
+  padding: 12px 14px;
+  color: #b91c1c;
+  background: #fff7f7;
+  border: 1px solid rgba(239, 68, 68, 0.14);
+  border-radius: 16px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.whatsapp-crm-page .wa-toast.success {
+  color: #047857;
+  background: #dcfce7;
+  border-color: rgba(34, 197, 94, 0.18);
+}
+
+.whatsapp-crm-page .wa-search {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: center;
+  min-height: 50px;
+  margin: 16px 18px 12px;
+  padding: 0 14px;
+  color: #64748b;
+  background: rgba(248, 250, 252, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+}
+
+.whatsapp-crm-page .wa-search input {
+  min-height: 42px;
+  padding: 0;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font-size: 0.9rem;
+}
+
+.whatsapp-crm-page .wa-search input::placeholder {
+  color: #94a3b8;
+}
+
+.whatsapp-crm-page .wa-provider-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 18px 14px;
+}
+
+.whatsapp-crm-page .wa-provider-tabs a {
+  display: inline-flex;
+  min-width: max-content;
+  min-height: 42px;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  color: #475569;
+  background: rgba(255, 255, 255, 0.74);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  box-shadow: 0 8px 18px rgba(70, 83, 108, 0.05);
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-provider-tabs a.active {
+  color: #075985;
+  background: #e0f2fe;
+  border-color: rgba(14, 165, 233, 0.2);
+}
+
+.whatsapp-crm-page .wa-provider-tabs strong {
+  color: #047857;
+}
+
+.whatsapp-crm-page .wa-archived {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  margin: 0 18px 8px;
+  padding: 0 12px;
+  color: #64748b;
+  border-radius: 16px;
+}
+
+.whatsapp-crm-page .wa-archived strong {
+  color: #475569;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-archived em {
+  color: #0ea5e9;
+  font-style: normal;
+  font-weight: 900;
+}
+
+.whatsapp-crm-page .wa-chat-list {
+  overflow-y: auto;
+  padding: 4px 12px 18px;
+}
+
+.whatsapp-crm-page .wa-chat-item {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 78px;
+  padding: 12px;
+  color: var(--text);
+  border-radius: 18px;
+}
+
+.whatsapp-crm-page .wa-chat-item:hover,
+.whatsapp-crm-page .wa-chat-item.active {
+  background: rgba(255, 255, 255, 0.9);
+  transform: translateY(-1px);
+}
+
+.whatsapp-crm-page .wa-avatar {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: #fff;
+  background: #0f766e;
+  border-radius: 999px;
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-avatar.large {
+  width: 50px;
+  height: 50px;
+}
+
+.whatsapp-crm-page .wa-chat-summary strong {
+  color: var(--text);
+  font-size: 0.94rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-chat-summary small {
+  color: #64748b;
+  font-size: 0.82rem;
+}
+
+.whatsapp-crm-page .wa-chat-meta {
+  display: grid;
+  justify-items: end;
+  gap: 7px;
+}
+
+.whatsapp-crm-page .wa-chat-meta time {
+  color: #94a3b8;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-chat-meta em,
+.whatsapp-crm-page .wa-provider-badge {
+  min-height: 24px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .is-official {
+  color: #075985;
+  background: #e0f2fe;
+  border: 1px solid rgba(14, 165, 233, 0.22);
+}
+
+.whatsapp-crm-page .is-unofficial {
+  color: #6d28d9;
+  background: #ede9fe;
+  border: 1px solid rgba(124, 58, 237, 0.18);
+}
+
+.whatsapp-crm-page .is-crm {
+  color: #475569;
+  background: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.whatsapp-crm-page .wa-message-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding: 24px min(7vw, 84px);
+  background:
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+    rgba(248, 250, 252, 0.58);
+  background-size: 34px 34px;
+}
+
+.whatsapp-crm-page .wa-day-chip {
+  align-self: center;
+  margin-bottom: 8px;
+  padding: 7px 12px;
+  color: #475569;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 999px;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-message {
+  max-width: min(70%, 620px);
+  padding: 10px 12px 8px;
+  border-radius: 16px;
+  box-shadow: 0 10px 24px rgba(48, 63, 91, 0.08);
+}
+
+.whatsapp-crm-page .wa-message p {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.94rem;
+  line-height: 1.45;
+}
+
+.whatsapp-crm-page .wa-message footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.whatsapp-crm-page .wa-message-incoming {
+  align-self: flex-start;
+  background: #fff;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-top-left-radius: 6px;
+}
+
+.whatsapp-crm-page .wa-message-outgoing {
+  align-self: flex-end;
+  background: #dcfce7;
+  border: 1px solid rgba(34, 197, 94, 0.2);
+  border-top-right-radius: 6px;
+}
+
+.whatsapp-crm-page .wa-message-note {
+  align-self: center;
+  max-width: min(82%, 720px);
+  background: #eff6ff;
+  border: 1px solid rgba(37, 99, 235, 0.14);
+}
+
+.whatsapp-crm-page .wa-composer {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  background: rgba(255, 255, 255, 0.74);
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.whatsapp-crm-page .wa-composer textarea {
+  min-height: 52px;
+  max-height: 120px;
+  padding: 15px 18px;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 24px;
+  outline: 0;
+  resize: none;
+  font-size: 0.96rem;
+}
+
+.whatsapp-crm-page .wa-composer button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  color: #334155;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  box-shadow: 0 10px 22px rgba(70, 83, 108, 0.07);
+  font-weight: 800;
+}
+
+.whatsapp-crm-page .wa-composer button[type="submit"] {
+  color: #047857;
+  background: #dcfce7;
+  border-color: rgba(34, 197, 94, 0.18);
+}
+
+.whatsapp-crm-page .wa-no-thread,
+.whatsapp-crm-page .wa-empty-list {
+  color: #64748b;
+}
+
+.whatsapp-crm-page .wa-no-thread h2,
+.whatsapp-crm-page .wa-empty-list strong {
+  color: var(--text);
+}
+
+.wa-lead-profile,
+.wa-lead-block,
+.wa-lead-actions,
+.wa-lead-panel-empty {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  border-radius: 18px;
+  box-shadow: 0 10px 24px rgba(48, 63, 91, 0.06);
+}
+
+.wa-lead-profile {
+  grid-template-columns: 50px minmax(0, 1fr);
+  align-items: center;
+}
+
+.wa-lead-profile h2,
+.wa-lead-block h3,
+.wa-lead-panel-empty h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0;
+}
+
+.wa-lead-profile .eyebrow {
+  margin-bottom: 4px;
+}
+
+.wa-lead-details {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.wa-lead-details div {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  background: rgba(248, 250, 252, 0.74);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 14px;
+}
+
+.wa-lead-details dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.wa-lead-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.wa-lead-tags span {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 5px 10px;
+  color: #065f46;
+  background: #dcfce7;
+  border: 1px solid rgba(16, 185, 129, 0.22);
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.wa-side-form {
+  display: grid;
+  gap: 10px;
+}
+
+.wa-side-form label {
+  display: grid;
+  gap: 7px;
+  color: #475569;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.wa-side-form input,
+.wa-side-form select,
+.wa-side-form textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.wa-side-form textarea {
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.wa-side-form .wa-checkbox-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #475569;
+  line-height: 1.3;
+}
+
+.wa-side-form .wa-checkbox-field input {
+  width: 16px;
+  min-height: 16px;
+  flex: 0 0 16px;
+  padding: 0;
+  accent-color: #10b981;
+}
+
+.wa-lead-block .score-summary {
+  margin: 2px 0 10px;
+}
+
+.wa-side-form button {
+  width: fit-content;
+  min-height: 40px;
+  padding: 9px 14px;
+  color: #047857;
+  background: #dcfce7;
+  border: 1px solid rgba(34, 197, 94, 0.18);
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wa-side-note,
+.wa-lead-panel-empty p {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
+.wa-lead-actions .secondary-action {
+  justify-content: center;
+  width: 100%;
+}
+
+@media (max-width: 1100px) {
+  .whatsapp-crm-page .wa-web-shell {
+    grid-template-columns: 84px minmax(280px, 34vw) minmax(0, 1fr);
+    gap: 14px;
+    padding: 14px;
+  }
+
+  .whatsapp-crm-page .wa-lead-panel {
+    grid-column: 2 / -1;
+    min-height: 360px;
+  }
+
+  .whatsapp-crm-page .wa-rail {
+    height: calc(100vh - 28px);
+  }
+
+  .whatsapp-crm-page .wa-message-surface {
+    padding-right: 28px;
+    padding-left: 28px;
+  }
+}
+
+@media (max-width: 820px) {
+  .whatsapp-crm-page {
+    overflow: auto;
+  }
+
+  .whatsapp-crm-page .wa-web-shell {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .whatsapp-crm-page .wa-rail {
+    display: flex;
+    width: 100%;
+    height: auto;
+    align-items: center;
+    justify-content: space-between;
+    border-radius: 28px;
+  }
+
+  .whatsapp-crm-page .wa-rail-nav,
+  .whatsapp-crm-page .wa-rail-bottom {
+    display: flex;
+  }
+
+  .whatsapp-crm-page .wa-inbox,
+  .whatsapp-crm-page .wa-thread,
+  .whatsapp-crm-page .wa-lead-panel {
+    min-height: 560px;
+  }
+}
+
+@media (max-width: 560px) {
+  .whatsapp-crm-page .wa-chat-item {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+
+  .whatsapp-crm-page .wa-chat-meta {
+    grid-column: 2;
+    grid-row: 2;
+    justify-items: start;
+  }
+
+  .whatsapp-crm-page .wa-message {
+    max-width: 88%;
+  }
+
+  .whatsapp-crm-page .wa-composer {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+
+  .whatsapp-crm-page .wa-composer button[type="submit"] {
+    grid-column: 2;
   }
 }

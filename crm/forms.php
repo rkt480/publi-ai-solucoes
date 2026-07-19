@@ -42,14 +42,19 @@ $isNew = $currentForm === null;
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>Formulários | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260714-whatsapp-sidebar" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20260717-sidebar-axis-centered" />
   </head>
   <body>
     <div class="app-shell">
       <aside class="sidebar" aria-label="Navegação do CRM">
         <a class="brand" href="index.php" aria-label="Início"><span class="brand-mark">P</span><span>Publi CRM</span></a>
         <nav class="sidebar-tabs" aria-label="Atalhos do CRM">
-          <a href="whatsapp.php" title="Conversas do WhatsApp">Whats</a>
+          <a href="whatsapp.php" title="Conversas do WhatsApp" aria-label="Conversas do WhatsApp">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7.4 14.8H6.2a4 4 0 0 1-4-4V7.2a4 4 0 0 1 4-4h7.1a4 4 0 0 1 4 4v.6" />
+              <path d="M10.7 8.2h6.2a4 4 0 0 1 4 4v2.7a4 4 0 0 1-4 4h-2.5L11 21v-2.1h-.3a4 4 0 0 1-4-4v-2.7a4 4 0 0 1 4-4Z" />
+            </svg>
+          </a>
         </nav>
         <a class="sidebar-exit" href="logout.php" title="Sair">Sair</a>
       </aside>

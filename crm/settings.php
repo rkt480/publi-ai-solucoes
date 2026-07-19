@@ -14,6 +14,7 @@ $googleError = (string) ($_GET['google_error'] ?? '');
 $error = '';
 $successMessage = '';
 $metaPhoneNumbers = [];
+$metaPhoneNumbersQueried = false;
 $settings = crm_read_settings();
 $whatsappNumber = (string) ($settings['whatsapp_number'] ?? '');
 $whatsappProvider = crm_whatsapp_provider();
@@ -61,12 +62,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($settingsSection === 'whatsapp_list_numbers') {
         $listResult = meta_whatsapp_list_phone_numbers();
+        $metaPhoneNumbersQueried = true;
 
         if (($listResult['ok'] ?? false) === true) {
             $response = $listResult['response'] ?? [];
             $data = is_array($response) ? ($response['data'] ?? []) : [];
             $metaPhoneNumbers = is_array($data) ? $data : [];
-            $successMessage = 'Consulta de números concluída.';
+            $successMessage = $metaPhoneNumbers === []
+                ? 'Consulta concluída, mas a Meta não retornou nenhum número nessa WABA.'
+                : 'Consulta de números concluída.';
         } else {
             $error = 'Falha ao consultar números da WABA: ' . (string) ($listResult['error'] ?? 'Erro desconhecido.');
         }
@@ -363,6 +367,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         </div>
                       <?php endif; ?>
                     <?php endforeach; ?>
+                  </div>
+                <?php elseif ($metaPhoneNumbersQueried): ?>
+                  <div class="settings-subgroup">
+                    <div>
+                      <p class="integration-kicker">Meta Cloud API</p>
+                      <h3>Nenhum número encontrado</h3>
+                    </div>
+                    <p class="integration-description">
+                      A Meta aceitou a consulta, mas não retornou nenhum número para esta WABA. Confirme se o WhatsApp Business Account ID está correto ou adicione o número novamente na Meta para gerar um novo Phone Number ID.
+                    </p>
                   </div>
                 <?php endif; ?>
               </section>

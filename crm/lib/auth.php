@@ -89,6 +89,14 @@ function crm_attempt_login(string $user, string $password): bool
     $validUser = hash_equals((string) $config['admin_user'], $user);
     $validPassword = password_verify($password, (string) $config['admin_password_hash']);
 
+    foreach ((array) ($config['test_users'] ?? []) as $configuredUser => $configuredHash) {
+        if (hash_equals((string) $configuredUser, $user) && password_verify($password, (string) $configuredHash)) {
+            $validUser = true;
+            $validPassword = true;
+            break;
+        }
+    }
+
     if (!$validUser || !$validPassword) {
         return false;
     }

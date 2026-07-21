@@ -11,6 +11,24 @@ require_once dirname(__DIR__) . '/lib/meta-capi.php';
 header('Content-Type: application/json; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    echo json_encode([
+        'ok' => true,
+        'endpoint' => 'Pilot Status webhook',
+        'method_expected' => 'POST',
+        'events' => [
+            'message.received',
+            'message.reply',
+            'message.sent',
+            'message.delivered',
+            'message.read',
+            'message.failed',
+        ],
+        'note' => 'Abra no navegador apenas para teste. A Pilot Status precisa enviar eventos por POST para esta URL.',
+    ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     echo json_encode(['ok' => false, 'error' => 'Método não permitido.']);

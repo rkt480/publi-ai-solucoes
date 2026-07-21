@@ -50,6 +50,11 @@ function pilot_status_api_url(string $endpoint): string
 
 function pilot_status_request(string $endpoint, array $payload, int $timeout = 20): array
 {
+    return pilot_status_json_request('POST', $endpoint, $payload, $timeout);
+}
+
+function pilot_status_json_request(string $method, string $endpoint, array $payload, int $timeout = 20): array
+{
     $settings = pilot_status_settings();
     $apiKey = trim((string) $settings['api_key']);
 
@@ -64,7 +69,7 @@ function pilot_status_request(string $endpoint, array $payload, int $timeout = 2
     }
 
     curl_setopt_array($ch, [
-        CURLOPT_POST => true,
+        CURLOPT_CUSTOMREQUEST => strtoupper($method),
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER => [
             'Accept: application/json',
@@ -185,14 +190,7 @@ function pilot_status_create_webhook(string $url, array $events = []): array
     }
 
     if ($events === []) {
-        $events = [
-            'message.received',
-            'message.reply',
-            'message.sent',
-            'message.delivered',
-            'message.read',
-            'message.failed',
-        ];
+        $events = pilot_status_default_webhook_events();
     }
 
     return pilot_status_request('/v1/webhooks', [
@@ -209,6 +207,92 @@ function pilot_status_list_webhooks(): array
     }
 
     return pilot_status_get_request('/v1/webhooks', [], 30);
+}
+
+function pilot_status_update_webhook(string $webhookId, string $url, array $events = []): array
+{
+    $webhookId = trim($webhookId);
+    $url = trim($url);
+
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    if ($webhookId === '') {
+        return ['ok' => false, 'error' => 'ID do webhook inválido.'];
+    }
+
+    if (filter_var($url, FILTER_VALIDATE_URL) === false) {
+        return ['ok' => false, 'error' => 'URL do webhook inválida.'];
+    }
+
+    if ($events === []) {
+        $events = pilot_status_default_webhook_events();
+    }
+
+    return pilot_status_json_request('PATCH', '/v1/webhooks/' . rawurlencode($webhookId), [
+        'name' => 'Publi CRM',
+        'url' => $url,
+        'active' => true,
+        'events' => array_values($events),
+    ], 30);
+}
+
+function pilot_status_default_webhook_events(): array
+{
+    return [
+        'message.received',
+        'message.reply',
+        'message.sent',
+        'message.delivered',
+        'message.read',
+        'message.failed',
+    ];
+}
+
+function pilot_status_ensure_webhook(string $url): array
+{
+    $events = pilot_status_default_webhook_events();
+    $listResult = pilot_status_list_webhooks();
+
+    if (($listResult['ok'] ?? false) !== true) {
+        return $listResult;
+    }
+
+    $response = $listResult['response'] ?? [];
+    $webhooks = is_array($response)
+        ? (array_is_list($response) ? $response : (is_array($response['data'] ?? null) ? $response['data'] : []))
+        : [];
+    $matched = [];
+
+    foreach ($webhooks as $webhook) {
+        if (!is_array($webhook)) {
+            continue;
+        }
+
+        if (rtrim((string) ($webhook['url'] ?? ''), '/') === rtrim($url, '/')) {
+            $matched[] = $webhook;
+        }
+    }
+
+    if ($matched === []) {
+        return pilot_status_create_webhook($url, $events);
+    }
+
+    $results = [];
+
+    foreach ($matched as $webhook) {
+        $webhookId = (string) ($webhook['id'] ?? '');
+        $updateResult = pilot_status_update_webhook($webhookId, $url, $events);
+
+        if (($updateResult['ok'] ?? false) !== true) {
+            return $updateResult;
+        }
+
+        $results[] = $updateResult['response'] ?? [];
+    }
+
+    return ['ok' => true, 'response' => ['updated' => $results]];
 }
 
 function pilot_status_webhook_logs(string $webhookId): array

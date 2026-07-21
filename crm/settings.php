@@ -88,15 +88,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($pilotStatusWebhookUrl === '') {
             $error = 'Não foi possível montar a URL pública do webhook da Pilot Status.';
         } else {
-            $webhookResult = pilot_status_create_webhook($pilotStatusWebhookUrl);
+            $webhookResult = pilot_status_ensure_webhook($pilotStatusWebhookUrl);
 
             if (($webhookResult['ok'] ?? false) === true) {
                 $response = $webhookResult['response'] ?? [];
                 $webhookId = is_array($response) ? (string) ($response['id'] ?? '') : '';
-                $successMessage = 'Webhook da Pilot Status registrado com eventos de entrada e entrega.';
+                $updatedCount = is_array($response) && is_array($response['updated'] ?? null) ? count($response['updated']) : 0;
+                $successMessage = $updatedCount > 0
+                    ? 'Webhook da Pilot Status atualizado com eventos de entrada e entrega.'
+                    : 'Webhook da Pilot Status registrado com eventos de entrada e entrega.';
 
                 if ($webhookId !== '') {
                     $successMessage .= ' ID: ' . $webhookId . '.';
+                } elseif ($updatedCount > 0) {
+                    $successMessage .= ' Webhooks atualizados: ' . $updatedCount . '.';
                 }
             } else {
                 $error = 'Falha ao registrar webhook na Pilot Status: ' . (string) ($webhookResult['error'] ?? 'Erro desconhecido.');

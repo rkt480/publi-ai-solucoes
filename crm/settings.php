@@ -81,6 +81,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if ($settingsSection === 'pilot_status_register_webhook') {
+        if ($pilotStatusWebhookUrl === '') {
+            $error = 'Não foi possível montar a URL pública do webhook da Pilot Status.';
+        } else {
+            $webhookResult = pilot_status_create_webhook($pilotStatusWebhookUrl);
+
+            if (($webhookResult['ok'] ?? false) === true) {
+                $response = $webhookResult['response'] ?? [];
+                $webhookId = is_array($response) ? (string) ($response['id'] ?? '') : '';
+                $successMessage = 'Webhook da Pilot Status registrado com eventos de entrada e entrega.';
+
+                if ($webhookId !== '') {
+                    $successMessage .= ' ID: ' . $webhookId . '.';
+                }
+            } else {
+                $error = 'Falha ao registrar webhook na Pilot Status: ' . (string) ($webhookResult['error'] ?? 'Erro desconhecido.');
+            }
+        }
+    }
+
     if ($settingsSection === 'whatsapp_test') {
         $testNumber = crm_whatsapp_number();
 
@@ -172,7 +192,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($error === '' && !in_array($settingsSection, ['whatsapp_test', 'whatsapp_register', 'whatsapp_list_numbers'], true)) {
+    if ($error === '' && !in_array($settingsSection, ['whatsapp_test', 'whatsapp_register', 'whatsapp_list_numbers', 'pilot_status_register_webhook'], true)) {
         crm_write_settings($settings);
         header('Location: settings.php?saved=1');
         exit;
@@ -357,6 +377,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   <button class="integration-save" type="submit">
                     <span aria-hidden="true">✓</span>
                     Salvar configurações
+                  </button>
+                </form>
+
+                <form class="integration-test-form" method="post">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="pilot_status_register_webhook" />
+                  <button class="integration-test" type="submit">
+                    Registrar webhook na Pilot Status
                   </button>
                 </form>
 

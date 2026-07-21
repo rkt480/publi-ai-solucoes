@@ -21,12 +21,24 @@ $body = file_get_contents('php://input') ?: '';
 $payload = json_decode($body !== '' ? $body : '{}', true);
 
 if (!is_array($payload)) {
+    pilot_status_log('Webhook Pilot Status recebeu JSON inválido.', [
+        'body_prefix' => substr($body, 0, 500),
+    ]);
     http_response_code(400);
     echo json_encode(['ok' => false, 'error' => 'JSON inválido.']);
     exit;
 }
 
+pilot_status_log('Webhook Pilot Status recebido.', [
+    'event' => (string) ($payload['event'] ?? $payload['type'] ?? ''),
+    'idempotency_key' => (string) ($_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? ''),
+    'signature_present' => trim((string) ($_SERVER['HTTP_X_PILOT_STATUS_SIGNATURE'] ?? '')) !== '',
+]);
+
 if (!pilot_status_validate_webhook($body, $payload)) {
+    pilot_status_log('Webhook Pilot Status rejeitado por assinatura/token.', [
+        'event' => (string) ($payload['event'] ?? $payload['type'] ?? ''),
+    ]);
     http_response_code(401);
     echo json_encode(['ok' => false, 'error' => 'Webhook não autorizado.']);
     exit;
@@ -34,6 +46,12 @@ if (!pilot_status_validate_webhook($body, $payload)) {
 
 $incomingMessages = pilot_status_extract_incoming_messages($payload);
 $statuses = pilot_status_extract_statuses($payload);
+
+pilot_status_log('Webhook Pilot Status extraído.', [
+    'event' => (string) ($payload['event'] ?? $payload['type'] ?? ''),
+    'incoming_count' => count($incomingMessages),
+    'status_count' => count($statuses),
+]);
 
 if ($statuses !== []) {
     foreach ($statuses as $status) {
@@ -110,6 +128,13 @@ foreach ($incomingMessages as $incoming) {
                 'Mensagem recebida pela Pilot Status em ' . date('d/m/Y H:i') . ":\n" . $message
             );
         }
+
+        pilot_status_log('Mensagem Pilot Status processada no CRM.', [
+            'lead_id' => (string) $lead['id'],
+            'created' => (bool) ($leadResult['created'] ?? false),
+            'whatsapp' => $whatsapp,
+            'message_id' => (string) ($incoming['id'] ?? ''),
+        ]);
     } catch (Throwable $error) {
         pilot_status_log('Erro ao processar mensagem recebida.', [
             'incoming' => $incoming,

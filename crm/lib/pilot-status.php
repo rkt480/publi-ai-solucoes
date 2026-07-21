@@ -172,6 +172,36 @@ function pilot_status_list_templates(): array
     return pilot_status_get_request('/v1/templates', [], 30);
 }
 
+function pilot_status_create_webhook(string $url, array $events = []): array
+{
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    $url = trim($url);
+
+    if (filter_var($url, FILTER_VALIDATE_URL) === false) {
+        return ['ok' => false, 'error' => 'URL do webhook inválida.'];
+    }
+
+    if ($events === []) {
+        $events = [
+            'message.received',
+            'message.reply',
+            'message.sent',
+            'message.delivered',
+            'message.read',
+            'message.failed',
+        ];
+    }
+
+    return pilot_status_request('/v1/webhooks', [
+        'url' => $url,
+        'name' => 'Publi CRM',
+        'events' => array_values($events),
+    ], 30);
+}
+
 function pilot_status_create_template(string $name, string $category, string $language, string $body, array $examples = []): array
 {
     $normalizedName = pilot_status_template_name($name);

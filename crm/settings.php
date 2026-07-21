@@ -16,6 +16,7 @@ $successMessage = '';
 $metaPhoneNumbers = [];
 $metaPhoneNumbersQueried = false;
 $pilotStatusWebhooks = [];
+$pilotStatusWebhookLogs = [];
 $pilotStatusWebhooksQueried = false;
 $settings = crm_read_settings();
 $whatsappNumber = (string) ($settings['whatsapp_number'] ?? '');
@@ -119,6 +120,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $successMessage = $pilotStatusWebhooks === []
                 ? 'Consulta concluída, mas a Pilot Status não retornou webhooks para esta chave.'
                 : 'Consulta de webhooks da Pilot Status concluída.';
+
+            foreach ($pilotStatusWebhooks as $webhook) {
+                if (!is_array($webhook) || trim((string) ($webhook['id'] ?? '')) === '') {
+                    continue;
+                }
+
+                $webhookId = (string) $webhook['id'];
+                $logsResult = pilot_status_webhook_logs($webhookId);
+                $logsResponse = $logsResult['response'] ?? [];
+
+                if (($logsResult['ok'] ?? false) === true && is_array($logsResponse)) {
+                    $pilotStatusWebhookLogs[$webhookId] = array_is_list($logsResponse)
+                        ? $logsResponse
+                        : (is_array($logsResponse['data'] ?? null) ? $logsResponse['data'] : []);
+                } else {
+                    $pilotStatusWebhookLogs[$webhookId] = [[
+                        'event' => 'logs.error',
+                        'status' => 'FAILED',
+                        'statusCode' => '',
+                        'response' => (string) ($logsResult['error'] ?? 'Não foi possível consultar logs.'),
+                    ]];
+                }
+            }
         } else {
             $error = 'Falha ao consultar webhooks da Pilot Status: ' . (string) ($webhooksResult['error'] ?? 'Erro desconhecido.');
         }
@@ -431,6 +455,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                           $events = $webhook['events'] ?? [];
                           $eventsText = is_array($events) ? implode(', ', array_map('strval', $events)) : (string) $events;
                           $url = (string) ($webhook['url'] ?? '');
+                          $webhookId = (string) ($webhook['id'] ?? '');
+                          $deliveryLogs = $pilotStatusWebhookLogs[$webhookId] ?? [];
                         ?>
                         <div class="integration-description">
                           <strong><?= htmlspecialchars((string) ($webhook['name'] ?? $webhook['id'] ?? 'Webhook')) ?></strong><br />
@@ -438,6 +464,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                           Eventos: <?= htmlspecialchars($eventsText !== '' ? $eventsText : '-') ?><br />
                           Status: <?= !array_key_exists('active', $webhook) || (bool) $webhook['active'] ? 'Ativo' : 'Pausado' ?><br />
                           ID: <code><?= htmlspecialchars((string) ($webhook['id'] ?? '-')) ?></code>
+                          <?php if ($deliveryLogs !== []): ?>
+                            <br /><br /><strong>Últimas entregas</strong><br />
+                            <?php foreach (array_slice($deliveryLogs, 0, 5) as $deliveryLog): ?>
+                              <?php if (is_array($deliveryLog)): ?>
+                                Evento: <?= htmlspecialchars((string) ($deliveryLog['event'] ?? '-')) ?> ·
+                                Resultado: <?= htmlspecialchars((string) ($deliveryLog['status'] ?? '-')) ?> ·
+                                HTTP: <?= htmlspecialchars((string) ($deliveryLog['statusCode'] ?? '-')) ?><br />
+                                <?php if (!empty($deliveryLog['response'])): ?>
+                                  Resposta: <code><?= htmlspecialchars(substr((string) $deliveryLog['response'], 0, 180)) ?></code><br />
+                                <?php endif; ?>
+                              <?php endif; ?>
+                            <?php endforeach; ?>
+                          <?php else: ?>
+                            <br /><br /><strong>Últimas entregas</strong><br />
+                            Nenhuma entrega registrada para este webhook.
+                          <?php endif; ?>
                         </div>
                       <?php endif; ?>
                     <?php endforeach; ?>

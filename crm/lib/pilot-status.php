@@ -211,6 +211,23 @@ function pilot_status_list_webhooks(): array
     return pilot_status_get_request('/v1/webhooks', [], 30);
 }
 
+function pilot_status_webhook_logs(string $webhookId): array
+{
+    $webhookId = trim($webhookId);
+
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    if ($webhookId === '') {
+        return ['ok' => false, 'error' => 'ID do webhook inválido.'];
+    }
+
+    return pilot_status_get_request('/v1/webhooks/' . rawurlencode($webhookId) . '/logs', [
+        'limit' => 10,
+    ], 30);
+}
+
 function pilot_status_create_template(string $name, string $category, string $language, string $body, array $examples = []): array
 {
     $normalizedName = pilot_status_template_name($name);

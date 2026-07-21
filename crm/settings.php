@@ -15,6 +15,8 @@ $error = '';
 $successMessage = '';
 $metaPhoneNumbers = [];
 $metaPhoneNumbersQueried = false;
+$pilotStatusWebhooks = [];
+$pilotStatusWebhooksQueried = false;
 $settings = crm_read_settings();
 $whatsappNumber = (string) ($settings['whatsapp_number'] ?? '');
 $whatsappProvider = crm_whatsapp_provider();
@@ -98,6 +100,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $error = 'Falha ao registrar webhook na Pilot Status: ' . (string) ($webhookResult['error'] ?? 'Erro desconhecido.');
             }
+        }
+    }
+
+    if ($settingsSection === 'pilot_status_list_webhooks') {
+        $pilotStatusWebhooksQueried = true;
+        $webhooksResult = pilot_status_list_webhooks();
+
+        if (($webhooksResult['ok'] ?? false) === true) {
+            $response = $webhooksResult['response'] ?? [];
+
+            if (is_array($response)) {
+                $pilotStatusWebhooks = array_is_list($response)
+                    ? $response
+                    : (is_array($response['data'] ?? null) ? $response['data'] : []);
+            }
+
+            $successMessage = $pilotStatusWebhooks === []
+                ? 'Consulta concluída, mas a Pilot Status não retornou webhooks para esta chave.'
+                : 'Consulta de webhooks da Pilot Status concluída.';
+        } else {
+            $error = 'Falha ao consultar webhooks da Pilot Status: ' . (string) ($webhooksResult['error'] ?? 'Erro desconhecido.');
         }
     }
 
@@ -192,7 +215,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($error === '' && !in_array($settingsSection, ['whatsapp_test', 'whatsapp_register', 'whatsapp_list_numbers', 'pilot_status_register_webhook'], true)) {
+    if ($error === '' && !in_array($settingsSection, ['whatsapp_test', 'whatsapp_register', 'whatsapp_list_numbers', 'pilot_status_register_webhook', 'pilot_status_list_webhooks'], true)) {
         crm_write_settings($settings);
         header('Location: settings.php?saved=1');
         exit;
@@ -387,6 +410,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     Registrar webhook na Pilot Status
                   </button>
                 </form>
+
+                <form class="integration-test-form" method="post">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="pilot_status_list_webhooks" />
+                  <button class="integration-test" type="submit">
+                    Consultar webhooks da Pilot Status
+                  </button>
+                </form>
+
+                <?php if ($pilotStatusWebhooks !== []): ?>
+                  <div class="settings-subgroup">
+                    <div>
+                      <p class="integration-kicker">Pilot Status</p>
+                      <h3>Webhooks cadastrados</h3>
+                    </div>
+                    <?php foreach ($pilotStatusWebhooks as $webhook): ?>
+                      <?php if (is_array($webhook)): ?>
+                        <?php
+                          $events = $webhook['events'] ?? [];
+                          $eventsText = is_array($events) ? implode(', ', array_map('strval', $events)) : (string) $events;
+                          $url = (string) ($webhook['url'] ?? '');
+                        ?>
+                        <div class="integration-description">
+                          <strong><?= htmlspecialchars((string) ($webhook['name'] ?? $webhook['id'] ?? 'Webhook')) ?></strong><br />
+                          URL: <code><?= htmlspecialchars($url) ?></code><br />
+                          Eventos: <?= htmlspecialchars($eventsText !== '' ? $eventsText : '-') ?><br />
+                          Status: <?= !array_key_exists('active', $webhook) || (bool) $webhook['active'] ? 'Ativo' : 'Pausado' ?><br />
+                          ID: <code><?= htmlspecialchars((string) ($webhook['id'] ?? '-')) ?></code>
+                        </div>
+                      <?php endif; ?>
+                    <?php endforeach; ?>
+                  </div>
+                <?php elseif ($pilotStatusWebhooksQueried): ?>
+                  <div class="settings-subgroup">
+                    <div>
+                      <p class="integration-kicker">Pilot Status</p>
+                      <h3>Nenhum webhook encontrado</h3>
+                    </div>
+                    <p class="integration-description">
+                      Registre o webhook da Pilot Status nesta tela ou cadastre manualmente a URL exibida acima com os eventos message.received e message.reply.
+                    </p>
+                  </div>
+                <?php endif; ?>
 
                 <form class="integration-test-form" method="post">
                   <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />

@@ -202,6 +202,15 @@ function pilot_status_create_webhook(string $url, array $events = []): array
     ], 30);
 }
 
+function pilot_status_list_webhooks(): array
+{
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    return pilot_status_get_request('/v1/webhooks', [], 30);
+}
+
 function pilot_status_create_template(string $name, string $category, string $language, string $body, array $examples = []): array
 {
     $normalizedName = pilot_status_template_name($name);

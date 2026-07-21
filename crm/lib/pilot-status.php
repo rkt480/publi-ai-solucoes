@@ -240,14 +240,7 @@ function pilot_status_update_webhook(string $webhookId, string $url, array $even
 
 function pilot_status_default_webhook_events(): array
 {
-    return [
-        'message.received',
-        'message.reply',
-        'message.sent',
-        'message.delivered',
-        'message.read',
-        'message.failed',
-    ];
+    return ['*'];
 }
 
 function pilot_status_ensure_webhook(string $url): array

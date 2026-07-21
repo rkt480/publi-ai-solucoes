@@ -95,8 +95,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $webhookId = is_array($response) ? (string) ($response['id'] ?? '') : '';
                 $updatedCount = is_array($response) && is_array($response['updated'] ?? null) ? count($response['updated']) : 0;
                 $successMessage = $updatedCount > 0
-                    ? 'Webhook da Pilot Status atualizado com eventos de entrada e entrega.'
-                    : 'Webhook da Pilot Status registrado com eventos de entrada e entrega.';
+                    ? 'Webhook da Pilot Status atualizado com assinatura de todos os eventos (*).'
+                    : 'Webhook da Pilot Status registrado com assinatura de todos os eventos (*).';
 
                 if ($webhookId !== '') {
                     $successMessage .= ' ID: ' . $webhookId . '.';

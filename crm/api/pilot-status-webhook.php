@@ -16,6 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         'ok' => true,
         'endpoint' => 'Pilot Status webhook',
         'method_expected' => 'POST',
+        'recommended_subscription' => '*',
         'events' => [
             'message.received',
             'message.reply',

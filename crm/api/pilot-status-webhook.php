@@ -38,6 +38,7 @@ $statuses = pilot_status_extract_statuses($payload);
 if ($statuses !== []) {
     foreach ($statuses as $status) {
         pilot_status_log('Status de mensagem recebido pela Pilot Status.', ['status' => $status]);
+        pilot_status_update_lead_from_status($status);
     }
 }
 

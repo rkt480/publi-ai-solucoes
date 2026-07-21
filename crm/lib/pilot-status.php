@@ -712,7 +712,22 @@ function pilot_status_extract_statuses(array $payload): array
             ['message', 'id'],
             ['data', 'id'],
             ['data', 'messageId'],
+            ['data', 'correlationId'],
             ['data', 'message', 'id'],
+        ]),
+        'message_id' => pilot_status_first_payload_value($payload, [
+            ['messageId'],
+            ['wamid'],
+            ['externalMessageId'],
+            ['data', 'messageId'],
+            ['data', 'wamid'],
+            ['data', 'externalMessageId'],
+            ['data', 'message', 'messageId'],
+        ]),
+        'correlation_id' => pilot_status_first_payload_value($payload, [
+            ['correlationId'],
+            ['data', 'correlationId'],
+            ['data', 'message', 'correlationId'],
         ]),
         'status' => pilot_status_first_payload_value($payload, [
             ['status'],
@@ -723,6 +738,32 @@ function pilot_status_extract_statuses(array $payload): array
             ['data', 'message', 'status'],
         ]) ?: $event,
         'event' => $event,
+        'to' => crm_normalize_whatsapp_number(pilot_status_first_payload_value($payload, [
+            ['to'],
+            ['destinationNumber'],
+            ['recipient'],
+            ['data', 'to'],
+            ['data', 'destinationNumber'],
+            ['data', 'recipient'],
+        ])),
+        'from' => crm_normalize_whatsapp_number(pilot_status_first_payload_value($payload, [
+            ['from'],
+            ['sourceNumber'],
+            ['data', 'from'],
+            ['data', 'sourceNumber'],
+        ])),
+        'error' => pilot_status_first_payload_value($payload, [
+            ['error'],
+            ['errorMessage'],
+            ['data', 'error'],
+            ['data', 'errorMessage'],
+        ]),
+        'error_code' => pilot_status_first_payload_value($payload, [
+            ['errorCode'],
+            ['code'],
+            ['data', 'errorCode'],
+            ['data', 'code'],
+        ]),
         'timestamp' => pilot_status_first_payload_value($payload, [
             ['timestamp'],
             ['createdAt'],
@@ -730,6 +771,87 @@ function pilot_status_extract_statuses(array $payload): array
             ['data', 'createdAt'],
         ]),
     ]];
+}
+
+function pilot_status_delivery_status_label(string $status): string
+{
+    $status = strtolower(trim($status));
+
+    return match ($status) {
+        'message.sent', 'sent', 'queued' => 'enviada para o provedor',
+        'message.delivered', 'delivered' => 'entregue',
+        'message.read', 'read' => 'lida',
+        'message.failed', 'failed' => 'falhou',
+        default => $status !== '' ? $status : 'status recebido',
+    };
+}
+
+function pilot_status_update_lead_from_status(array $status): bool
+{
+    $messageIds = array_values(array_filter([
+        (string) ($status['id'] ?? ''),
+        (string) ($status['message_id'] ?? ''),
+        (string) ($status['correlation_id'] ?? ''),
+    ], static fn(string $value): bool => trim($value) !== ''));
+    $to = crm_normalize_whatsapp_number((string) ($status['to'] ?? ''));
+    $leads = crm_read_leads();
+    $lead = null;
+
+    foreach ($leads as $candidate) {
+        $notes = (string) ($candidate['notes'] ?? '');
+
+        foreach ($messageIds as $messageId) {
+            if ($messageId !== '' && str_contains($notes, $messageId)) {
+                $lead = $candidate;
+                break 2;
+            }
+        }
+    }
+
+    if ($lead === null && $to !== '') {
+        $lead = crm_find_lead_by_whatsapp($to);
+    }
+
+    if ($lead === null) {
+        return false;
+    }
+
+    $label = pilot_status_delivery_status_label((string) (($status['status'] ?? '') ?: ($status['event'] ?? '')));
+    $note = 'Status Pilot Status em ' . date('d/m/Y H:i') . ': ' . $label;
+
+    if (($status['id'] ?? '') !== '') {
+        $note .= "\nPilot ID: " . (string) $status['id'];
+    }
+
+    if (($status['message_id'] ?? '') !== '') {
+        $note .= "\nMessage ID: " . (string) $status['message_id'];
+    }
+
+    if (($status['correlation_id'] ?? '') !== '') {
+        $note .= "\nCorrelação: " . (string) $status['correlation_id'];
+    }
+
+    if (($status['error'] ?? '') !== '') {
+        $note .= "\nErro: " . (string) $status['error'];
+    }
+
+    if (($status['error_code'] ?? '') !== '') {
+        $note .= "\nCódigo: " . (string) $status['error_code'];
+    }
+
+    crm_append_lead_note((string) $lead['id'], $note);
+
+    $normalizedStatus = strtolower((string) (($status['status'] ?? '') ?: ($status['event'] ?? '')));
+
+    if (str_contains($normalizedStatus, 'failed')) {
+        crm_update_whatsapp_status((string) $lead['id'], 'falhou', trim((string) (($status['error_code'] ?? '') . ' ' . ($status['error'] ?? ''))));
+    } elseif (str_contains($normalizedStatus, 'delivered') || str_contains($normalizedStatus, 'read')) {
+        crm_update_whatsapp_status((string) $lead['id'], 'entregue');
+    } elseif (str_contains($normalizedStatus, 'sent')) {
+        crm_update_whatsapp_status((string) $lead['id'], 'enviado');
+    }
+
+    return true;
 }
 
 function pilot_status_validate_webhook(string $body, array $payload): bool

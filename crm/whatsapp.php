@@ -154,6 +154,8 @@ function whatsapp_page_whatsapp_status(array $lead): string
         'notifica_sem_numero' => 'Número interno ausente',
         'nao_configurado' => 'WhatsApp não configurado',
         'falhou' => 'Falhou',
+        'enfileirado' => 'Mensagem enfileirada',
+        'entregue' => 'Mensagem entregue',
         'enviado' => 'Mensagem enviada',
     ];
 

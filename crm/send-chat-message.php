@@ -85,6 +85,8 @@ $result = $messageMode === 'template'
 
 if (($result['ok'] ?? false) === true) {
     $historyText = $message;
+    $response = $result['response'] ?? [];
+    $providerStatus = '';
 
     if ($messageMode === 'template') {
         $historyText = 'Template: ' . $templateId;
@@ -94,11 +96,31 @@ if (($result['ok'] ?? false) === true) {
         }
     }
 
+    if (is_array($response)) {
+        $providerStatus = (string) ($response['status'] ?? '');
+
+        if (($response['id'] ?? '') !== '') {
+            $historyText .= "\nPilot ID: " . (string) $response['id'];
+        }
+
+        if (($response['correlationId'] ?? '') !== '') {
+            $historyText .= "\nCorrelação: " . (string) $response['correlationId'];
+        }
+
+        if ($providerStatus !== '') {
+            $historyText .= "\nStatus inicial: " . $providerStatus;
+        }
+
+        if (($response['sourceNumber'] ?? '') !== '') {
+            $historyText .= "\nNúmero de origem: " . (string) $response['sourceNumber'];
+        }
+    }
+
     crm_append_lead_note(
         $leadId,
         'Mensagem enviada via ' . $providerLabel . ' em ' . date('d/m/Y H:i') . ":\n" . $historyText
     );
-    crm_update_whatsapp_status($leadId, 'enviado');
+    crm_update_whatsapp_status($leadId, strtoupper($providerStatus) === 'QUEUED' ? 'enfileirado' : 'enviado');
     header('Location: ' . $redirect . '&sent=1');
     exit;
 }

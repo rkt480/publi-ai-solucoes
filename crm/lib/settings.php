@@ -54,7 +54,7 @@ function crm_whatsapp_provider(): string
     $settings = crm_read_settings();
     $provider = trim((string) ($settings['whatsapp_provider'] ?? 'btzap'));
 
-    return in_array($provider, ['btzap', 'meta_cloud'], true) ? $provider : 'btzap';
+    return in_array($provider, ['btzap', 'meta_cloud', 'pilot_status'], true) ? $provider : 'btzap';
 }
 
 function crm_normalize_meta_graph_version(string $version): string
@@ -96,6 +96,43 @@ function crm_meta_whatsapp_is_configured(): bool
     $meta = crm_meta_whatsapp_settings();
 
     return $meta['phone_number_id'] !== '' && $meta['access_token'] !== '';
+}
+
+function crm_normalize_pilot_status_base_url(string $baseUrl): string
+{
+    $normalized = rtrim(trim($baseUrl), '/');
+
+    if ($normalized === '') {
+        return 'https://pilotstatus.com.br';
+    }
+
+    return filter_var($normalized, FILTER_VALIDATE_URL) !== false ? $normalized : 'https://pilotstatus.com.br';
+}
+
+function crm_pilot_status_settings(): array
+{
+    $settings = crm_read_settings();
+    $config = [];
+    $configFile = dirname(__DIR__) . '/config.php';
+
+    if (is_file($configFile)) {
+        $loaded = require $configFile;
+        $config = is_array($loaded) ? ($loaded['pilot_status'] ?? []) : [];
+    }
+
+    return [
+        'base_url' => crm_normalize_pilot_status_base_url((string) ($settings['pilot_status_base_url'] ?? ($config['base_url'] ?? 'https://pilotstatus.com.br'))),
+        'api_key' => trim((string) ($settings['pilot_status_api_key'] ?? ($config['api_key'] ?? ''))),
+        'webhook_secret' => trim((string) ($settings['pilot_status_webhook_secret'] ?? ($config['webhook_secret'] ?? ''))),
+        'internal_notification_message' => (string) ($config['internal_notification_message'] ?? ''),
+    ];
+}
+
+function crm_pilot_status_is_configured(): bool
+{
+    $pilotStatus = crm_pilot_status_settings();
+
+    return $pilotStatus['base_url'] !== '' && $pilotStatus['api_key'] !== '';
 }
 
 function crm_normalize_notification_email(string $email): string

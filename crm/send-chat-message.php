@@ -17,9 +17,13 @@ crm_require_valid_csrf();
 
 $leadId = trim((string) ($_POST['lead_id'] ?? ''));
 $message = trim((string) ($_POST['message'] ?? ''));
+$messageMode = trim((string) ($_POST['message_mode'] ?? 'text'));
+$templateId = trim((string) ($_POST['template_id'] ?? ''));
+$templateLanguage = trim((string) ($_POST['template_language'] ?? 'pt_BR'));
+$templateVariablesJson = trim((string) ($_POST['template_variables'] ?? '{}'));
 $providerFilter = trim((string) ($_POST['provider_filter'] ?? 'all'));
 
-if (!in_array($providerFilter, ['all', 'meta_cloud', 'btzap'], true)) {
+if (!in_array($providerFilter, ['all', 'meta_cloud', 'btzap', 'pilot_status'], true)) {
     $providerFilter = 'all';
 }
 
@@ -29,8 +33,17 @@ if ($leadId !== '') {
     $redirect .= '&lead=' . rawurlencode($leadId);
 }
 
-if ($message === '') {
+if (!in_array($messageMode, ['text', 'template'], true)) {
+    $messageMode = 'text';
+}
+
+if ($messageMode === 'text' && $message === '') {
     header('Location: ' . $redirect . '&send_error=' . rawurlencode('Digite uma mensagem antes de enviar.'));
+    exit;
+}
+
+if ($messageMode === 'template' && $templateId === '') {
+    header('Location: ' . $redirect . '&send_error=' . rawurlencode('Selecione um template antes de enviar.'));
     exit;
 }
 
@@ -49,12 +62,41 @@ if ($number === '') {
 }
 
 $providerLabel = crm_whatsapp_provider_label();
-$result = crm_whatsapp_send_text($number, $message, false);
+$variables = [];
+
+if ($messageMode === 'template' && $templateVariablesJson !== '') {
+    $decodedVariables = json_decode($templateVariablesJson, true);
+
+    if (!is_array($decodedVariables)) {
+        header('Location: ' . $redirect . '&send_error=' . rawurlencode('As variáveis do template precisam estar em JSON válido.'));
+        exit;
+    }
+
+    foreach ($decodedVariables as $key => $value) {
+        if (is_scalar($value)) {
+            $variables[(string) $key] = (string) $value;
+        }
+    }
+}
+
+$result = $messageMode === 'template'
+    ? crm_whatsapp_send_template($number, $templateId, $templateLanguage, $variables)
+    : crm_whatsapp_send_text($number, $message, false);
 
 if (($result['ok'] ?? false) === true) {
+    $historyText = $message;
+
+    if ($messageMode === 'template') {
+        $historyText = 'Template: ' . $templateId;
+
+        if ($variables !== []) {
+            $historyText .= "\nVariáveis: " . json_encode($variables, JSON_UNESCAPED_UNICODE);
+        }
+    }
+
     crm_append_lead_note(
         $leadId,
-        'Mensagem enviada via ' . $providerLabel . ' em ' . date('d/m/Y H:i') . ":\n" . $message
+        'Mensagem enviada via ' . $providerLabel . ' em ' . date('d/m/Y H:i') . ":\n" . $historyText
     );
     crm_update_whatsapp_status($leadId, 'enviado');
     header('Location: ' . $redirect . '&sent=1');

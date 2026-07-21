@@ -2526,6 +2526,12 @@ textarea:focus {
   border: 1px solid rgba(124, 58, 237, 0.18);
 }
 
+.is-pilot {
+  color: #0f766e;
+  background: #ccfbf1;
+  border: 1px solid rgba(20, 184, 166, 0.22);
+}
+
 .is-crm {
   color: #475569;
   background: #f1f5f9;
@@ -3732,6 +3738,12 @@ textarea:focus {
   border: 1px solid rgba(124, 58, 237, 0.18);
 }
 
+.whatsapp-crm-page .is-pilot {
+  color: #0f766e;
+  background: #ccfbf1;
+  border: 1px solid rgba(20, 184, 166, 0.22);
+}
+
 .whatsapp-crm-page .is-crm {
   color: #475569;
   background: #f1f5f9;
@@ -3848,6 +3860,53 @@ textarea:focus {
   color: #047857;
   background: #dcfce7;
   border-color: rgba(34, 197, 94, 0.18);
+}
+
+.whatsapp-crm-page .wa-template-composer {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+
+.whatsapp-crm-page .wa-template-fields {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.2fr) minmax(92px, 0.35fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.whatsapp-crm-page .wa-template-fields label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: #64748b;
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.whatsapp-crm-page .wa-template-fields select,
+.whatsapp-crm-page .wa-template-fields input,
+.whatsapp-crm-page .wa-template-fields textarea {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  color: var(--text);
+  background: #fff;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 14px;
+  outline: 0;
+  font-size: 0.84rem;
+}
+
+.whatsapp-crm-page .wa-template-fields textarea {
+  min-height: 68px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  text-transform: none;
+}
+
+.whatsapp-crm-page .wa-template-variables {
+  grid-column: 1 / -1;
 }
 
 .whatsapp-crm-page .wa-no-thread,

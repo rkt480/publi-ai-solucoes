@@ -24,10 +24,14 @@ $metaPixelId = $metaSettings['pixel_id'];
 $metaAccessToken = $metaSettings['access_token'];
 $metaTestEventCode = $metaSettings['test_event_code'];
 $metaWhatsAppSettings = crm_meta_whatsapp_settings();
+$pilotStatusSettings = crm_pilot_status_settings();
 $googleTagManagerId = crm_google_tag_manager_id();
 $googleCalendarSettings = crm_google_calendar_settings();
 $metaWhatsAppConfigured = crm_meta_whatsapp_is_configured();
-$whatsappConfigured = $whatsappNumber !== '' && ($whatsappProvider !== 'meta_cloud' || $metaWhatsAppConfigured);
+$pilotStatusConfigured = crm_pilot_status_is_configured();
+$whatsappConfigured = $whatsappNumber !== ''
+    && ($whatsappProvider !== 'meta_cloud' || $metaWhatsAppConfigured)
+    && ($whatsappProvider !== 'pilot_status' || $pilotStatusConfigured);
 $emailConfigured = $notificationEmail !== '';
 $metaConfigured = $metaPixelId !== '' && $metaAccessToken !== '';
 $gtmConfigured = $googleTagManagerId !== '';
@@ -37,6 +41,7 @@ $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
 $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
 $scriptDir = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/crm/settings.php'))), '/');
 $metaWhatsAppWebhookUrl = $host !== '' ? ($https ? 'https://' : 'http://') . $host . $scriptDir . '/api/meta-whatsapp-webhook.php' : '';
+$pilotStatusWebhookUrl = $host !== '' ? ($https ? 'https://' : 'http://') . $host . $scriptDir . '/api/pilot-status-webhook.php' : '';
 $googleCalendarErrorMessages = [
     'missing_config' => 'Informe o Client ID e o Client Secret antes de conectar o Google Agenda.',
     'invalid_state' => 'A conexão com o Google expirou. Tente conectar novamente.',
@@ -108,15 +113,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($settingsSection === 'whatsapp') {
         $settings['whatsapp_number'] = crm_normalize_whatsapp_number((string) ($_POST['whatsapp_number'] ?? ''));
         $provider = (string) ($_POST['whatsapp_provider'] ?? 'btzap');
-        $settings['whatsapp_provider'] = in_array($provider, ['btzap', 'meta_cloud'], true) ? $provider : 'btzap';
+        $settings['whatsapp_provider'] = in_array($provider, ['btzap', 'meta_cloud', 'pilot_status'], true) ? $provider : 'btzap';
         $settings['meta_whatsapp_graph_version'] = crm_normalize_meta_graph_version((string) ($_POST['meta_whatsapp_graph_version'] ?? '20.0'));
         $settings['meta_whatsapp_phone_number_id'] = preg_replace('/\D+/', '', (string) ($_POST['meta_whatsapp_phone_number_id'] ?? '')) ?? '';
         $settings['meta_whatsapp_business_account_id'] = preg_replace('/\D+/', '', (string) ($_POST['meta_whatsapp_business_account_id'] ?? '')) ?? '';
         $settings['meta_whatsapp_verify_token'] = trim((string) ($_POST['meta_whatsapp_verify_token'] ?? ''));
         $settings['meta_whatsapp_coex_enabled'] = (($_POST['meta_whatsapp_coex_enabled'] ?? '') === '1');
+        $settings['pilot_status_base_url'] = crm_normalize_pilot_status_base_url((string) ($_POST['pilot_status_base_url'] ?? 'https://pilotstatus.com.br'));
+        $settings['pilot_status_webhook_secret'] = trim((string) ($_POST['pilot_status_webhook_secret'] ?? ''));
 
         $metaWhatsAppAccessToken = trim((string) ($_POST['meta_whatsapp_access_token'] ?? ''));
         $metaWhatsAppAppSecret = trim((string) ($_POST['meta_whatsapp_app_secret'] ?? ''));
+        $pilotStatusApiKey = trim((string) ($_POST['pilot_status_api_key'] ?? ''));
 
         if ($metaWhatsAppAccessToken !== '') {
             $settings['meta_whatsapp_access_token'] = $metaWhatsAppAccessToken;
@@ -124,6 +132,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($metaWhatsAppAppSecret !== '') {
             $settings['meta_whatsapp_app_secret'] = $metaWhatsAppAppSecret;
+        }
+
+        if ($pilotStatusApiKey !== '') {
+            $settings['pilot_status_api_key'] = $pilotStatusApiKey;
         }
     }
 
@@ -199,7 +211,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <a href="index.php">Leads</a>
             <a href="forms.php">Formulários</a>
             <a href="followups.php">Follow-up</a>
-            <a href="meta-templates.php">Modelos Meta</a>
+            <a href="meta-templates.php">Modelos WhatsApp</a>
             <a class="active" href="settings.php">Configurações</a>
           </nav>
         </header>
@@ -258,7 +270,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <?= $whatsappConfigured ? 'Configurado' : 'Inativo' ?>
                   </span>
                 </header>
-                <p class="integration-description">Escolha se o CRM envia mensagens pela API não oficial atual ou pelo número oficial da Meta Cloud API.</p>
+                <p class="integration-description">Escolha se o CRM envia mensagens pela API não oficial atual, pela Meta Cloud API direta ou pela Pilot Status, que pode operar números oficiais e não oficiais.</p>
 
                 <form class="flow-form" method="post">
                   <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
@@ -268,6 +280,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <select name="whatsapp_provider">
                       <option value="btzap" <?= $whatsappProvider === 'btzap' ? 'selected' : '' ?>>BTZap / API não oficial</option>
                       <option value="meta_cloud" <?= $whatsappProvider === 'meta_cloud' ? 'selected' : '' ?>>Meta Cloud API / número oficial</option>
+                      <option value="pilot_status" <?= $whatsappProvider === 'pilot_status' ? 'selected' : '' ?>>Pilot Status / oficial ou não oficial</option>
                     </select>
                   </label>
                   <label>
@@ -312,6 +325,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                       <label>
                         URL do webhook oficial
                         <input type="url" value="<?= htmlspecialchars($metaWhatsAppWebhookUrl) ?>" readonly />
+                      </label>
+                    <?php endif; ?>
+                  </div>
+
+                  <div class="settings-subgroup">
+                    <div>
+                      <p class="integration-kicker">Pilot Status</p>
+                      <h3>API oficial ou não oficial</h3>
+                    </div>
+                    <label>
+                      Base URL
+                      <input type="url" name="pilot_status_base_url" value="<?= htmlspecialchars($pilotStatusSettings['base_url']) ?>" placeholder="https://pilotstatus.com.br" autocomplete="off" />
+                    </label>
+                    <label>
+                      API key
+                      <input type="password" name="pilot_status_api_key" value="" placeholder="<?= $pilotStatusSettings['api_key'] !== '' ? 'API key salva. Preencha só para trocar.' : 'Cole a chave ps_ vinculada ao número' ?>" autocomplete="off" />
+                    </label>
+                    <label>
+                      Segredo do webhook
+                      <input type="text" name="pilot_status_webhook_secret" value="<?= htmlspecialchars($pilotStatusSettings['webhook_secret']) ?>" placeholder="Opcional: use para validar chamadas recebidas" autocomplete="off" />
+                    </label>
+                    <?php if ($pilotStatusWebhookUrl !== ''): ?>
+                      <label>
+                        URL do webhook Pilot Status
+                        <input type="url" value="<?= htmlspecialchars($pilotStatusWebhookUrl) ?>" readonly />
                       </label>
                     <?php endif; ?>
                   </div>

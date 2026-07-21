@@ -38,4 +38,10 @@ return [
         'verify_token' => '',
         'app_secret' => '',
     ],
+    'pilot_status' => [
+        'base_url' => 'https://pilotstatus.com.br',
+        'api_key' => '',
+        'webhook_secret' => '',
+        'internal_notification_message' => '',
+    ],
 ];

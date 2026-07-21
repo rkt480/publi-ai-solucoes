@@ -3,80 +3,185 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/lib/auth.php';
-require_once __DIR__ . '/lib/meta-whatsapp.php';
+require_once __DIR__ . '/lib/whatsapp.php';
 
 crm_require_login();
 
 $error = '';
 $successMessage = '';
+$currentProvider = crm_whatsapp_provider();
+$templateProvider = (string) ($_GET['provider'] ?? ($currentProvider === 'pilot_status' ? 'pilot_status' : 'meta_cloud'));
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $templateProvider = (string) ($_POST['template_provider'] ?? $templateProvider);
+}
+
+if (!in_array($templateProvider, ['meta_cloud', 'pilot_status'], true)) {
+    $templateProvider = 'meta_cloud';
+}
+
 $defaultName = 'publi_crm_atendimento_' . date('Ymd_Hi');
 $templateName = $defaultName;
 $templateCategory = 'UTILITY';
 $templateLanguage = 'pt_BR';
 $templateBody = 'Olá! Recebemos seu contato pelo Publi CRM. Podemos continuar seu atendimento por aqui?';
+$templateExamples = '{}';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    crm_require_valid_csrf();
-    $templateName = (string) ($_POST['template_name'] ?? $defaultName);
-    $templateCategory = (string) ($_POST['template_category'] ?? 'UTILITY');
-    $templateLanguage = (string) ($_POST['template_language'] ?? 'pt_BR');
-    $templateBody = (string) ($_POST['template_body'] ?? '');
-
-    $createResult = meta_whatsapp_create_template($templateName, $templateCategory, $templateLanguage, $templateBody);
-
-    if (($createResult['ok'] ?? false) === true) {
-        $createdName = meta_whatsapp_template_name($templateName);
-        $successMessage = 'Modelo "' . $createdName . '" enviado para a Meta.';
-        $templateName = 'publi_crm_atendimento_' . date('Ymd_Hi');
-        $templateCategory = 'UTILITY';
-        $templateLanguage = 'pt_BR';
-        $templateBody = 'Olá! Recebemos seu contato pelo Publi CRM. Podemos continuar seu atendimento por aqui?';
-    } else {
-        $error = 'Falha ao criar modelo: ' . (string) ($createResult['error'] ?? 'Erro desconhecido.');
-    }
-}
-
-$templates = [];
-$listResult = meta_whatsapp_list_templates();
-
-if (($listResult['ok'] ?? false) === true) {
-    $response = $listResult['response'] ?? [];
-    $data = is_array($response) ? ($response['data'] ?? []) : [];
-    $templates = is_array($data) ? $data : [];
-} elseif ($error === '') {
-    $error = 'Falha ao listar modelos: ' . (string) ($listResult['error'] ?? 'Erro desconhecido.');
-}
-
-function meta_templates_component_text(array $template): string
+function whatsapp_templates_category_for_provider(string $provider, string $category): string
 {
-    $components = $template['components'] ?? [];
+    $category = strtoupper(trim($category));
 
-    if (!is_array($components)) {
-        return '';
+    if ($provider === 'pilot_status' && $category === 'AUTHENTICATION') {
+        return 'OTP';
     }
 
-    foreach ($components as $component) {
-        if (!is_array($component)) {
-            continue;
+    if ($provider === 'meta_cloud' && $category === 'OTP') {
+        return 'AUTHENTICATION';
+    }
+
+    return $category !== '' ? $category : 'UTILITY';
+}
+
+function whatsapp_templates_list(string $provider): array
+{
+    if ($provider === 'pilot_status') {
+        return pilot_status_list_templates();
+    }
+
+    return meta_whatsapp_list_templates();
+}
+
+function whatsapp_templates_create(string $provider, string $name, string $category, string $language, string $body, array $examples): array
+{
+    $category = whatsapp_templates_category_for_provider($provider, $category);
+
+    if ($provider === 'pilot_status') {
+        return pilot_status_create_template($name, $category, $language, $body, $examples);
+    }
+
+    return meta_whatsapp_create_template($name, $category, $language, $body);
+}
+
+function whatsapp_templates_response_items(string $provider, mixed $response): array
+{
+    if (!is_array($response)) {
+        return [];
+    }
+
+    if ($provider === 'pilot_status') {
+        return array_is_list($response) ? $response : (is_array($response['data'] ?? null) ? $response['data'] : []);
+    }
+
+    return is_array($response['data'] ?? null) ? $response['data'] : [];
+}
+
+function whatsapp_templates_body_text(array $template): string
+{
+    $body = $template['body'] ?? null;
+
+    if (is_string($body)) {
+        $decoded = json_decode($body, true);
+
+        if (is_array($decoded)) {
+            return whatsapp_templates_body_text(['body' => $decoded]);
         }
 
-        if (strtoupper((string) ($component['type'] ?? '')) === 'BODY') {
-            return trim((string) ($component['text'] ?? ''));
+        return trim($body);
+    }
+
+    if (is_array($body)) {
+        if (is_string($body['text'] ?? null)) {
+            return trim((string) $body['text']);
+        }
+
+        if (is_array($body['body'] ?? null) && is_string($body['body']['text'] ?? null)) {
+            return trim((string) $body['body']['text']);
+        }
+    }
+
+    $components = $template['components'] ?? [];
+
+    if (is_array($components)) {
+        foreach ($components as $component) {
+            if (is_array($component) && strtoupper((string) ($component['type'] ?? '')) === 'BODY') {
+                return trim((string) ($component['text'] ?? ''));
+            }
         }
     }
 
     return '';
 }
 
-function meta_templates_status_label(string $status): string
+function whatsapp_templates_status(array $template): string
 {
+    return (string) ($template['status'] ?? $template['metaStatus'] ?? '');
+}
+
+function whatsapp_templates_status_label(string $status, ?bool $sendable = null): string
+{
+    if ($sendable === true && $status === '') {
+        return 'Pronto';
+    }
+
     return match (strtoupper($status)) {
         'APPROVED' => 'Aprovado',
         'PENDING' => 'Em análise',
         'REJECTED' => 'Rejeitado',
         'PAUSED' => 'Pausado',
-        default => $status !== '' ? $status : 'Sem status',
+        'DISABLED' => 'Desativado',
+        default => $status !== '' ? $status : ($sendable === false ? 'Indisponível' : 'Sem status'),
     };
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    crm_require_valid_csrf();
+    $templateName = (string) ($_POST['template_name'] ?? $defaultName);
+    $templateCategory = whatsapp_templates_category_for_provider($templateProvider, (string) ($_POST['template_category'] ?? 'UTILITY'));
+    $templateLanguage = (string) ($_POST['template_language'] ?? 'pt_BR');
+    $templateBody = (string) ($_POST['template_body'] ?? '');
+    $templateExamples = trim((string) ($_POST['template_examples'] ?? '{}')) ?: '{}';
+    $examples = [];
+
+    if ($templateProvider === 'pilot_status') {
+        $decodedExamples = json_decode($templateExamples, true);
+
+        if (!is_array($decodedExamples)) {
+            $error = 'Os exemplos da Pilot Status precisam estar em JSON válido.';
+        } else {
+            foreach ($decodedExamples as $key => $value) {
+                if (is_scalar($value)) {
+                    $examples[(string) $key] = (string) $value;
+                }
+            }
+        }
+    }
+
+    if ($error === '') {
+        $createResult = whatsapp_templates_create($templateProvider, $templateName, $templateCategory, $templateLanguage, $templateBody, $examples);
+
+        if (($createResult['ok'] ?? false) === true) {
+            $createdName = $templateProvider === 'pilot_status'
+                ? pilot_status_template_name($templateName)
+                : meta_whatsapp_template_name($templateName);
+            $successMessage = 'Modelo "' . $createdName . '" enviado para ' . crm_whatsapp_provider_label($templateProvider) . '.';
+            $templateName = 'publi_crm_atendimento_' . date('Ymd_Hi');
+            $templateCategory = 'UTILITY';
+            $templateLanguage = 'pt_BR';
+            $templateBody = 'Olá! Recebemos seu contato pelo Publi CRM. Podemos continuar seu atendimento por aqui?';
+            $templateExamples = '{}';
+        } else {
+            $error = 'Falha ao criar modelo: ' . (string) ($createResult['error'] ?? 'Erro desconhecido.');
+        }
+    }
+}
+
+$templates = [];
+$listResult = whatsapp_templates_list($templateProvider);
+
+if (($listResult['ok'] ?? false) === true) {
+    $templates = whatsapp_templates_response_items($templateProvider, $listResult['response'] ?? []);
+} elseif ($error === '') {
+    $error = 'Falha ao listar modelos: ' . (string) ($listResult['error'] ?? 'Erro desconhecido.');
 }
 ?>
 <!doctype html>
@@ -85,8 +190,8 @@ function meta_templates_status_label(string $status): string
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
-    <title>Modelos Meta | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260719-meta-templates" />
+    <title>Modelos WhatsApp | CRM</title>
+    <link rel="stylesheet" href="./assets/crm.css?v=20260721-whatsapp-templates" />
   </head>
   <body class="settings-page meta-templates-page">
     <div class="app-shell">
@@ -112,14 +217,14 @@ function meta_templates_status_label(string $status): string
             <a href="index.php">Leads</a>
             <a href="forms.php">Formulários</a>
             <a href="followups.php">Follow-up</a>
-            <a class="active" href="meta-templates.php">Modelos Meta</a>
+            <a class="active" href="meta-templates.php">Modelos WhatsApp</a>
             <a href="settings.php">Configurações</a>
           </nav>
         </header>
 
         <header class="app-header">
           <div>
-            <p class="eyebrow">Meta Cloud API</p>
+            <p class="eyebrow"><?= htmlspecialchars(crm_whatsapp_provider_label($templateProvider)) ?></p>
             <h1>Modelos de mensagem</h1>
           </div>
         </header>
@@ -134,11 +239,19 @@ function meta_templates_status_label(string $status): string
 
         <main class="dashboard automation-layout">
           <section class="automation-card">
-            <h2>Criar modelo na Meta</h2>
-            <p>Crie um modelo simples para demonstrar o gerenciamento de templates da WABA.</p>
+            <h2>Criar modelo</h2>
+            <p>Escolha onde o template será criado. Na Meta direta ele vai para aprovação da WABA; na Pilot Status ele segue o tipo do número conectado.</p>
 
             <form class="flow-form" method="post">
               <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+              <label>
+                Provedor
+                <select name="template_provider" onchange="window.location.href='meta-templates.php?provider=' + encodeURIComponent(this.value)">
+                  <option value="meta_cloud" <?= $templateProvider === 'meta_cloud' ? 'selected' : '' ?>>Meta Cloud API direta</option>
+                  <option value="pilot_status" <?= $templateProvider === 'pilot_status' ? 'selected' : '' ?>>Pilot Status</option>
+                </select>
+              </label>
+
               <label>
                 Nome do modelo
                 <input type="text" name="template_name" value="<?= htmlspecialchars($templateName) ?>" placeholder="publi_crm_atendimento" required />
@@ -150,7 +263,11 @@ function meta_templates_status_label(string $status): string
                   <select name="template_category">
                     <option value="UTILITY" <?= $templateCategory === 'UTILITY' ? 'selected' : '' ?>>Utility</option>
                     <option value="MARKETING" <?= $templateCategory === 'MARKETING' ? 'selected' : '' ?>>Marketing</option>
-                    <option value="AUTHENTICATION" <?= $templateCategory === 'AUTHENTICATION' ? 'selected' : '' ?>>Authentication</option>
+                    <?php if ($templateProvider === 'pilot_status'): ?>
+                      <option value="OTP" <?= $templateCategory === 'OTP' ? 'selected' : '' ?>>OTP</option>
+                    <?php else: ?>
+                      <option value="AUTHENTICATION" <?= $templateCategory === 'AUTHENTICATION' ? 'selected' : '' ?>>Authentication</option>
+                    <?php endif; ?>
                   </select>
                 </label>
                 <label>
@@ -168,17 +285,24 @@ function meta_templates_status_label(string $status): string
                 <textarea name="template_body" rows="4" maxlength="1024" required><?= htmlspecialchars($templateBody) ?></textarea>
               </label>
 
-              <button type="submit">Criar modelo na Meta</button>
+              <?php if ($templateProvider === 'pilot_status'): ?>
+                <label>
+                  Exemplos das variáveis
+                  <textarea name="template_examples" rows="3" placeholder='{"nome":"Maria"}'><?= htmlspecialchars($templateExamples) ?></textarea>
+                </label>
+              <?php endif; ?>
+
+              <button type="submit">Criar modelo em <?= htmlspecialchars(crm_whatsapp_provider_label($templateProvider)) ?></button>
             </form>
           </section>
 
           <section class="automation-card">
-            <h2>Modelos encontrados na WABA</h2>
+            <h2>Modelos encontrados</h2>
 
             <div class="flow-list">
               <?php if ($templates === []): ?>
                 <article class="flow-step">
-                  <strong>Nenhum modelo retornado pela Meta.</strong>
+                  <strong>Nenhum modelo retornado.</strong>
                   <p>Crie um modelo novo para testar a permissão de gerenciamento.</p>
                 </article>
               <?php endif; ?>
@@ -186,22 +310,29 @@ function meta_templates_status_label(string $status): string
               <?php foreach ($templates as $template): ?>
                 <?php if (is_array($template)): ?>
                   <?php
-                    $status = (string) ($template['status'] ?? '');
-                    $body = meta_templates_component_text($template);
+                    $status = whatsapp_templates_status($template);
+                    $sendable = array_key_exists('sendable', $template) ? (bool) $template['sendable'] : null;
+                    $body = whatsapp_templates_body_text($template);
                   ?>
                   <article class="flow-step">
                     <div class="flow-step-header">
                       <strong><?= htmlspecialchars((string) ($template['name'] ?? 'modelo_sem_nome')) ?></strong>
-                      <span class="integration-status <?= strtoupper($status) === 'APPROVED' ? 'is-active' : '' ?>">
-                        <?= htmlspecialchars(meta_templates_status_label($status)) ?>
+                      <span class="integration-status <?= (strtoupper($status) === 'APPROVED' || $sendable === true) ? 'is-active' : '' ?>">
+                        <?= htmlspecialchars(whatsapp_templates_status_label($status, $sendable)) ?>
                       </span>
                     </div>
                     <p>
                       Categoria: <?= htmlspecialchars((string) ($template['category'] ?? '-')) ?> ·
-                      Idioma: <?= htmlspecialchars((string) ($template['language'] ?? '-')) ?>
+                      Idioma: <?= htmlspecialchars((string) ($template['language'] ?? $template['metaLanguage'] ?? '-')) ?>
+                      <?php if (!empty($template['source'])): ?>
+                        · Origem: <?= htmlspecialchars((string) $template['source']) ?>
+                      <?php endif; ?>
                     </p>
                     <?php if ($body !== ''): ?>
                       <p><?= htmlspecialchars($body) ?></p>
+                    <?php endif; ?>
+                    <?php if (!empty($template['variables']) && is_array($template['variables'])): ?>
+                      <p>Variáveis: <?= htmlspecialchars(implode(', ', array_map('strval', $template['variables']))) ?></p>
                     <?php endif; ?>
                     <?php if (!empty($template['rejected_reason'])): ?>
                       <p>Motivo da rejeição: <?= htmlspecialchars((string) $template['rejected_reason']) ?></p>

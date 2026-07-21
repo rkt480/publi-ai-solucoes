@@ -281,6 +281,62 @@ function meta_whatsapp_send_text(string $number, string $text): array
     ]);
 }
 
+function meta_whatsapp_send_template(string $number, string $templateName, string $language = 'pt_BR', array $variables = []): array
+{
+    $settings = meta_whatsapp_settings();
+    $phoneNumberId = trim((string) $settings['phone_number_id']);
+    $to = crm_normalize_whatsapp_number($number);
+    $templateName = meta_whatsapp_template_name($templateName);
+    $language = trim($language) !== '' ? trim($language) : 'pt_BR';
+
+    if ($phoneNumberId === '') {
+        return ['ok' => false, 'error' => 'Phone Number ID da Meta Cloud API não configurado.'];
+    }
+
+    if ($to === '') {
+        return ['ok' => false, 'error' => 'WhatsApp inválido.'];
+    }
+
+    if ($templateName === '') {
+        return ['ok' => false, 'error' => 'Selecione um template.'];
+    }
+
+    $template = [
+        'name' => $templateName,
+        'language' => [
+            'code' => $language,
+        ],
+    ];
+
+    if ($variables !== []) {
+        $parameters = [];
+
+        foreach ($variables as $value) {
+            if (is_scalar($value)) {
+                $parameters[] = [
+                    'type' => 'text',
+                    'text' => (string) $value,
+                ];
+            }
+        }
+
+        if ($parameters !== []) {
+            $template['components'] = [[
+                'type' => 'body',
+                'parameters' => $parameters,
+            ]];
+        }
+    }
+
+    return meta_whatsapp_request($phoneNumberId . '/messages', [
+        'messaging_product' => 'whatsapp',
+        'recipient_type' => 'individual',
+        'to' => $to,
+        'type' => 'template',
+        'template' => $template,
+    ]);
+}
+
 function meta_whatsapp_register_phone(string $pin): array
 {
     $settings = meta_whatsapp_settings();

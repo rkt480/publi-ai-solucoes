@@ -1,0 +1,768 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/storage.php';
+require_once __DIR__ . '/settings.php';
+require_once __DIR__ . '/lead-notification.php';
+
+function pilot_status_settings(): array
+{
+    return crm_pilot_status_settings();
+}
+
+function pilot_status_is_configured(): bool
+{
+    $settings = pilot_status_settings();
+
+    return $settings['base_url'] !== '' && $settings['api_key'] !== '';
+}
+
+function pilot_status_log(string $message, array $context = []): void
+{
+    $dir = dirname(__DIR__) . '/data';
+
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0755, true);
+    }
+
+    $line = '[' . date('Y-m-d H:i:s') . '] ' . $message;
+
+    if ($context !== []) {
+        $line .= ' ' . json_encode($context, JSON_UNESCAPED_UNICODE);
+    }
+
+    @file_put_contents($dir . '/pilot-status.log', $line . PHP_EOL, FILE_APPEND | LOCK_EX);
+}
+
+function pilot_status_api_url(string $endpoint): string
+{
+    $settings = pilot_status_settings();
+    $baseUrl = rtrim((string) ($settings['base_url'] ?? 'https://pilotstatus.com.br'), '/');
+    $endpoint = '/' . ltrim($endpoint, '/');
+
+    if ((str_ends_with($baseUrl, '/v1') || str_ends_with($baseUrl, '/api/v1')) && str_starts_with($endpoint, '/v1/')) {
+        $endpoint = substr($endpoint, 3);
+    }
+
+    return $baseUrl . $endpoint;
+}
+
+function pilot_status_request(string $endpoint, array $payload, int $timeout = 20): array
+{
+    $settings = pilot_status_settings();
+    $apiKey = trim((string) $settings['api_key']);
+
+    if ($apiKey === '') {
+        return ['ok' => false, 'error' => 'API key da Pilot Status não configurada.'];
+    }
+
+    $ch = curl_init(pilot_status_api_url($endpoint));
+
+    if ($ch === false) {
+        return ['ok' => false, 'error' => 'Não foi possível iniciar o cURL da Pilot Status.'];
+    }
+
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json',
+            'Content-Type: application/json',
+            'x-api-key: ' . $apiKey,
+        ],
+        CURLOPT_POSTFIELDS => json_encode($payload, JSON_UNESCAPED_UNICODE),
+        CURLOPT_TIMEOUT => $timeout,
+    ]);
+
+    $body = curl_exec($ch);
+    $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+    curl_close($ch);
+
+    if ($body === false || $curlError !== '') {
+        return ['ok' => false, 'error' => $curlError ?: 'Erro desconhecido no cURL da Pilot Status.'];
+    }
+
+    $decoded = json_decode((string) $body, true);
+
+    if ($httpCode < 200 || $httpCode >= 300) {
+        pilot_status_log('Pilot Status erro HTTP.', [
+            'endpoint' => $endpoint,
+            'http_code' => $httpCode,
+            'response' => is_array($decoded) ? $decoded : $body,
+        ]);
+
+        return ['ok' => false, 'error' => 'Pilot Status HTTP ' . $httpCode . ': ' . $body, 'response' => $decoded];
+    }
+
+    return ['ok' => true, 'response' => is_array($decoded) ? $decoded : $body];
+}
+
+function pilot_status_get_request(string $endpoint, array $query = [], int $timeout = 20): array
+{
+    $settings = pilot_status_settings();
+    $apiKey = trim((string) $settings['api_key']);
+
+    if ($apiKey === '') {
+        return ['ok' => false, 'error' => 'API key da Pilot Status não configurada.'];
+    }
+
+    $url = pilot_status_api_url($endpoint);
+
+    if ($query !== []) {
+        $url .= '?' . http_build_query($query);
+    }
+
+    $ch = curl_init($url);
+
+    if ($ch === false) {
+        return ['ok' => false, 'error' => 'Não foi possível iniciar o cURL da Pilot Status.'];
+    }
+
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json',
+            'x-api-key: ' . $apiKey,
+        ],
+        CURLOPT_TIMEOUT => $timeout,
+    ]);
+
+    $body = curl_exec($ch);
+    $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+    curl_close($ch);
+
+    if ($body === false || $curlError !== '') {
+        return ['ok' => false, 'error' => $curlError ?: 'Erro desconhecido no cURL da Pilot Status.'];
+    }
+
+    $decoded = json_decode((string) $body, true);
+
+    if ($httpCode < 200 || $httpCode >= 300) {
+        pilot_status_log('Pilot Status erro HTTP GET.', [
+            'endpoint' => $endpoint,
+            'http_code' => $httpCode,
+            'response' => is_array($decoded) ? $decoded : $body,
+        ]);
+
+        return ['ok' => false, 'error' => 'Pilot Status HTTP ' . $httpCode . ': ' . $body, 'response' => $decoded];
+    }
+
+    return ['ok' => true, 'response' => is_array($decoded) ? $decoded : $body];
+}
+
+function pilot_status_template_name(string $name): string
+{
+    $normalized = strtolower(trim($name));
+    $normalized = preg_replace('/\s+/', '_', $normalized) ?? '';
+    $normalized = preg_replace('/[^a-z0-9_]+/', '', $normalized) ?? '';
+    $normalized = preg_replace('/_+/', '_', $normalized) ?? '';
+
+    return trim($normalized, '_');
+}
+
+function pilot_status_list_templates(): array
+{
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    return pilot_status_get_request('/v1/templates', [], 30);
+}
+
+function pilot_status_create_template(string $name, string $category, string $language, string $body, array $examples = []): array
+{
+    $normalizedName = pilot_status_template_name($name);
+    $normalizedCategory = strtoupper(trim($category));
+    $normalizedLanguage = trim($language);
+    $normalizedBody = trim($body);
+    $allowedCategories = ['MARKETING', 'UTILITY', 'OTP'];
+
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    if ($normalizedName === '' || strlen($normalizedName) > 512) {
+        return ['ok' => false, 'error' => 'Informe um nome de modelo com letras, números ou sublinhado.'];
+    }
+
+    if (!in_array($normalizedCategory, $allowedCategories, true)) {
+        return ['ok' => false, 'error' => 'Categoria de modelo inválida.'];
+    }
+
+    if (!preg_match('/^[a-z]{2}_[A-Z]{2}$/', $normalizedLanguage)) {
+        return ['ok' => false, 'error' => 'Idioma inválido. Use formatos como pt_BR, en_US ou es_ES.'];
+    }
+
+    if ($normalizedBody === '' || strlen($normalizedBody) > 1024) {
+        return ['ok' => false, 'error' => 'Informe o texto do modelo com até 1024 caracteres.'];
+    }
+
+    $payload = [
+        'name' => $normalizedName,
+        'category' => $normalizedCategory,
+        'language' => $normalizedLanguage,
+        'body' => [
+            'body' => [
+                'text' => $normalizedBody,
+            ],
+        ],
+    ];
+
+    if ($examples !== []) {
+        $payload['examples'] = $examples;
+    }
+
+    return pilot_status_request('/v1/templates', $payload, 30);
+}
+
+function pilot_status_service_window(string $number): array
+{
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    $to = crm_normalize_whatsapp_number($number);
+
+    if ($to === '') {
+        return ['ok' => false, 'error' => 'WhatsApp inválido.'];
+    }
+
+    return pilot_status_get_request('/v1/service-window', [
+        'destinationNumber' => $to,
+    ], 20);
+}
+
+function pilot_status_send_text(string $number, string $text): array
+{
+    $to = crm_normalize_whatsapp_number($number);
+
+    if ($to === '') {
+        return ['ok' => false, 'error' => 'WhatsApp inválido.'];
+    }
+
+    return pilot_status_request('/v1/messages/send', [
+        'destinationNumber' => $to,
+        'text' => $text,
+    ]);
+}
+
+function pilot_status_send_template(string $number, string $templateId, array $variables = []): array
+{
+    $to = crm_normalize_whatsapp_number($number);
+    $templateId = trim($templateId);
+
+    if ($to === '') {
+        return ['ok' => false, 'error' => 'WhatsApp inválido.'];
+    }
+
+    if ($templateId === '') {
+        return ['ok' => false, 'error' => 'Selecione um template.'];
+    }
+
+    return pilot_status_request('/v1/messages/send', [
+        'destinationNumber' => $to,
+        'templateId' => $templateId,
+        'variables' => $variables,
+    ]);
+}
+
+function pilot_status_render_internal_notification(array $lead): string
+{
+    $settings = pilot_status_settings();
+    return crm_render_lead_notification($lead, (string) ($settings['internal_notification_message'] ?? ''));
+}
+
+function pilot_status_render_custom_message(string $message, array $lead): string
+{
+    $replacements = [
+        '{{name}}' => (string) ($lead['name'] ?? ''),
+        '{{company}}' => (string) ($lead['company'] ?? ''),
+        '{{segment}}' => (string) ($lead['segment'] ?? ''),
+    ];
+
+    return strtr($message, $replacements);
+}
+
+function pilot_status_send_lead_notification(array $lead): array
+{
+    if (!pilot_status_is_configured()) {
+        crm_update_whatsapp_status((string) $lead['id'], 'nao_configurado', 'Pilot Status ainda não configurada.');
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    $number = crm_whatsapp_number();
+
+    if ($number === '') {
+        crm_update_whatsapp_status((string) $lead['id'], 'notifica_sem_numero', 'Número interno do WhatsApp não configurado.');
+        return ['ok' => false, 'error' => 'Número interno do WhatsApp não configurado.'];
+    }
+
+    $result = pilot_status_send_text($number, pilot_status_render_internal_notification($lead));
+
+    if (($result['ok'] ?? false) === true) {
+        crm_update_whatsapp_status((string) $lead['id'], 'notifica_enviada');
+        return $result;
+    }
+
+    crm_update_whatsapp_status((string) $lead['id'], 'notifica_falhou', (string) ($result['error'] ?? 'Falha ao enviar.'));
+    return $result;
+}
+
+function pilot_status_send_followup(array $queueItem): array
+{
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    $number = crm_normalize_whatsapp_number((string) ($queueItem['whatsapp'] ?? ''));
+
+    if ($number === '') {
+        return ['ok' => false, 'error' => 'WhatsApp inválido.'];
+    }
+
+    return pilot_status_send_text($number, pilot_status_render_custom_message((string) $queueItem['message'], $queueItem));
+}
+
+function pilot_status_read_path(array $payload, array $path): mixed
+{
+    $value = $payload;
+
+    foreach ($path as $key) {
+        if (!is_array($value) || !array_key_exists($key, $value)) {
+            return null;
+        }
+
+        $value = $value[$key];
+    }
+
+    return $value;
+}
+
+function pilot_status_first_payload_value(array $payload, array $paths): string
+{
+    foreach ($paths as $path) {
+        $value = pilot_status_read_path($payload, $path);
+
+        if (is_scalar($value)) {
+            $value = trim((string) $value);
+
+            if ($value !== '') {
+                return $value;
+            }
+        }
+    }
+
+    return '';
+}
+
+function pilot_status_normalize_phone_candidate(string $phone): string
+{
+    $phone = preg_replace('/@.+$/', '', trim($phone)) ?? '';
+    $digits = preg_replace('/\D+/', '', $phone) ?? '';
+    $length = strlen($digits);
+
+    if ($length === 10 || $length === 11) {
+        return '55' . $digits;
+    }
+
+    if (($length === 12 || $length === 13) && str_starts_with($digits, '55')) {
+        return $digits;
+    }
+
+    return '';
+}
+
+function pilot_status_phone_field_score(string $key, string $raw): int
+{
+    $key = strtolower($key);
+    $raw = strtolower($raw);
+    $score = 0;
+
+    if (str_contains($raw, '@s.whatsapp.net') || str_contains($raw, '@c.us')) {
+        $score += 80;
+    }
+
+    foreach (['contactreplyto', 'sender', 'from', 'remotejid', 'number', 'phone', 'whatsapp'] as $hint) {
+        if (str_contains($key, $hint)) {
+            $score += 20;
+            break;
+        }
+    }
+
+    foreach (['destination', 'to', 'recipient'] as $outgoingHint) {
+        if (str_contains($key, $outgoingHint)) {
+            $score -= 30;
+            break;
+        }
+    }
+
+    return $score;
+}
+
+function pilot_status_collect_phone_candidates(mixed $value, string $key = ''): array
+{
+    $candidates = [];
+
+    if (is_array($value)) {
+        foreach ($value as $childKey => $childValue) {
+            $childKey = is_scalar($childKey) ? (string) $childKey : '';
+            array_push($candidates, ...pilot_status_collect_phone_candidates($childValue, $childKey));
+        }
+
+        return $candidates;
+    }
+
+    if (!is_scalar($value)) {
+        return [];
+    }
+
+    $raw = trim((string) $value);
+    $number = pilot_status_normalize_phone_candidate($raw);
+
+    if ($number === '') {
+        return [];
+    }
+
+    return [[
+        'raw' => $raw,
+        'number' => $number,
+        'is_group' => str_contains(strtolower($raw), '@g.us'),
+        'score' => pilot_status_phone_field_score($key, $raw),
+    ]];
+}
+
+function pilot_status_find_phone_payload_value(array $payload): array
+{
+    foreach ([
+        ['contactReplyTo'],
+        ['from'],
+        ['sender'],
+        ['remoteJid'],
+        ['number'],
+        ['phone'],
+        ['whatsapp'],
+        ['contact', 'number'],
+        ['contact', 'phone'],
+        ['contact', 'waId'],
+        ['data', 'contactReplyTo'],
+        ['data', 'from'],
+        ['data', 'sender'],
+        ['data', 'remoteJid'],
+        ['data', 'number'],
+        ['data', 'phone'],
+        ['data', 'contact', 'number'],
+        ['message', 'from'],
+        ['message', 'sender'],
+        ['message', 'remoteJid'],
+        ['message', 'contactReplyTo'],
+        ['message', 'contact', 'number'],
+        ['data', 'message', 'from'],
+        ['data', 'message', 'sender'],
+        ['data', 'message', 'remoteJid'],
+        ['data', 'message', 'contactReplyTo'],
+    ] as $path) {
+        $value = pilot_status_read_path($payload, $path);
+
+        if (!is_scalar($value)) {
+            continue;
+        }
+
+        $raw = trim((string) $value);
+        $number = pilot_status_normalize_phone_candidate($raw);
+
+        if ($number !== '') {
+            return [
+                'raw' => $raw,
+                'number' => $number,
+                'is_group' => str_contains(strtolower($raw), '@g.us'),
+            ];
+        }
+    }
+
+    $candidates = pilot_status_collect_phone_candidates($payload);
+
+    if ($candidates === []) {
+        return ['raw' => '', 'number' => '', 'is_group' => false];
+    }
+
+    usort($candidates, static fn(array $a, array $b): int => ($b['score'] <=> $a['score']));
+
+    return [
+        'raw' => (string) $candidates[0]['raw'],
+        'number' => (string) $candidates[0]['number'],
+        'is_group' => (bool) $candidates[0]['is_group'],
+    ];
+}
+
+function pilot_status_payload_is_from_me(array $payload): bool
+{
+    foreach ([
+        ['fromMe'],
+        ['from_me'],
+        ['isFromMe'],
+        ['direction'],
+        ['data', 'fromMe'],
+        ['data', 'from_me'],
+        ['data', 'isFromMe'],
+        ['data', 'direction'],
+        ['message', 'fromMe'],
+        ['message', 'from_me'],
+        ['message', 'isFromMe'],
+        ['message', 'direction'],
+        ['data', 'message', 'fromMe'],
+        ['data', 'message', 'from_me'],
+        ['data', 'message', 'isFromMe'],
+        ['data', 'message', 'direction'],
+    ] as $path) {
+        $value = pilot_status_read_path($payload, $path);
+
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_scalar($value)) {
+            $normalized = strtolower(trim((string) $value));
+
+            if (in_array($normalized, ['1', 'true', 'yes', 'sim', 'outbound', 'outgoing', 'sent'], true)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+function pilot_status_extract_incoming_message(array $payload): array
+{
+    $phone = pilot_status_find_phone_payload_value($payload);
+    $text = pilot_status_first_payload_value($payload, [
+        ['text'],
+        ['body'],
+        ['content'],
+        ['mediaCaption'],
+        ['message'],
+        ['message', 'text'],
+        ['message', 'body'],
+        ['message', 'content'],
+        ['message', 'mediaCaption'],
+        ['message', 'conversation'],
+        ['data', 'text'],
+        ['data', 'body'],
+        ['data', 'content'],
+        ['data', 'mediaCaption'],
+        ['data', 'message'],
+        ['data', 'message', 'text'],
+        ['data', 'message', 'body'],
+        ['data', 'message', 'content'],
+        ['data', 'message', 'mediaCaption'],
+        ['data', 'message', 'conversation'],
+    ]);
+    $name = pilot_status_first_payload_value($payload, [
+        ['name'],
+        ['participantName'],
+        ['pushName'],
+        ['senderName'],
+        ['contact', 'name'],
+        ['contact', 'pushName'],
+        ['message', 'name'],
+        ['message', 'participantName'],
+        ['message', 'pushName'],
+        ['message', 'senderName'],
+        ['message', 'contact', 'name'],
+        ['data', 'name'],
+        ['data', 'participantName'],
+        ['data', 'pushName'],
+        ['data', 'senderName'],
+        ['data', 'contact', 'name'],
+        ['data', 'message', 'participantName'],
+        ['data', 'message', 'pushName'],
+        ['data', 'message', 'senderName'],
+        ['data', 'message', 'contact', 'name'],
+    ]);
+    $id = pilot_status_first_payload_value($payload, [
+        ['id'],
+        ['messageId'],
+        ['wamid'],
+        ['externalMessageId'],
+        ['message', 'id'],
+        ['message', 'messageId'],
+        ['message', 'wamid'],
+        ['data', 'id'],
+        ['data', 'messageId'],
+        ['data', 'wamid'],
+        ['data', 'message', 'id'],
+        ['data', 'message', 'messageId'],
+        ['data', 'message', 'wamid'],
+    ]);
+    $type = pilot_status_first_payload_value($payload, [
+        ['type'],
+        ['messageType'],
+        ['message', 'type'],
+        ['message', 'messageType'],
+        ['data', 'type'],
+        ['data', 'messageType'],
+        ['data', 'message', 'type'],
+        ['data', 'message', 'messageType'],
+    ]);
+    $timestamp = pilot_status_first_payload_value($payload, [
+        ['timestamp'],
+        ['createdAt'],
+        ['message', 'timestamp'],
+        ['message', 'createdAt'],
+        ['data', 'timestamp'],
+        ['data', 'createdAt'],
+        ['data', 'message', 'timestamp'],
+        ['data', 'message', 'createdAt'],
+    ]);
+
+    return [
+        'id' => $id,
+        'raw_number' => $phone['raw'],
+        'number' => $phone['number'],
+        'text' => $text,
+        'name' => $name,
+        'type' => $type,
+        'timestamp' => $timestamp,
+        'from_me' => pilot_status_payload_is_from_me($payload),
+        'is_group' => (bool) $phone['is_group'],
+    ];
+}
+
+function pilot_status_extract_incoming_messages(array $payload): array
+{
+    $event = strtolower(pilot_status_first_payload_value($payload, [
+        ['event'],
+        ['type'],
+        ['eventType'],
+        ['data', 'event'],
+        ['data', 'type'],
+    ]));
+
+    if ($event !== '' && preg_match('/(status|sent|delivered|read|failed|deleted|group|newsletter)/', $event) === 1) {
+        return [];
+    }
+
+    $payloads = [$payload];
+
+    foreach ([['message'], ['data'], ['data', 'message']] as $path) {
+        $value = pilot_status_read_path($payload, $path);
+
+        if (is_array($value)) {
+            $payloads[] = $value;
+        }
+    }
+
+    foreach ([['messages'], ['data', 'messages']] as $path) {
+        $value = pilot_status_read_path($payload, $path);
+
+        if (!is_array($value)) {
+            continue;
+        }
+
+        foreach ($value as $item) {
+            if (is_array($item)) {
+                $payloads[] = $item;
+            }
+        }
+    }
+
+    $messages = [];
+
+    foreach ($payloads as $candidate) {
+        $incoming = pilot_status_extract_incoming_message($candidate);
+
+        if (($incoming['from_me'] ?? false) === true || ($incoming['number'] ?? '') === '') {
+            continue;
+        }
+
+        $key = implode('|', [
+            (string) ($incoming['id'] ?? ''),
+            (string) ($incoming['number'] ?? ''),
+            (string) ($incoming['text'] ?? ''),
+        ]);
+        $messages[$key] = $incoming;
+    }
+
+    return array_values($messages);
+}
+
+function pilot_status_extract_statuses(array $payload): array
+{
+    $event = strtolower(pilot_status_first_payload_value($payload, [
+        ['event'],
+        ['type'],
+        ['eventType'],
+        ['data', 'event'],
+        ['data', 'type'],
+    ]));
+
+    if ($event === '' || preg_match('/(status|sent|delivered|read|failed|deleted)/', $event) !== 1) {
+        return [];
+    }
+
+    return [[
+        'id' => pilot_status_first_payload_value($payload, [
+            ['id'],
+            ['messageId'],
+            ['wamid'],
+            ['externalMessageId'],
+            ['message', 'id'],
+            ['data', 'id'],
+            ['data', 'messageId'],
+            ['data', 'message', 'id'],
+        ]),
+        'status' => pilot_status_first_payload_value($payload, [
+            ['status'],
+            ['messageStatus'],
+            ['data', 'status'],
+            ['data', 'messageStatus'],
+            ['message', 'status'],
+            ['data', 'message', 'status'],
+        ]) ?: $event,
+        'event' => $event,
+        'timestamp' => pilot_status_first_payload_value($payload, [
+            ['timestamp'],
+            ['createdAt'],
+            ['data', 'timestamp'],
+            ['data', 'createdAt'],
+        ]),
+    ]];
+}
+
+function pilot_status_validate_webhook(string $body, array $payload): bool
+{
+    $settings = pilot_status_settings();
+    $secret = trim((string) ($settings['webhook_secret'] ?? ''));
+
+    if ($secret === '') {
+        return true;
+    }
+
+    $receivedToken = trim((string) ($_GET['token'] ?? ''));
+
+    if ($receivedToken === '') {
+        $receivedToken = trim((string) ($_SERVER['HTTP_X_PILOT_STATUS_TOKEN'] ?? $_SERVER['HTTP_X_WEBHOOK_TOKEN'] ?? ''));
+    }
+
+    if ($receivedToken === '') {
+        $receivedToken = trim((string) ($payload['token'] ?? $payload['secret'] ?? ''));
+    }
+
+    if ($receivedToken !== '' && hash_equals($secret, $receivedToken)) {
+        return true;
+    }
+
+    $signature = trim((string) ($_SERVER['HTTP_X_PILOT_STATUS_SIGNATURE'] ?? $_SERVER['HTTP_X_SIGNATURE'] ?? ''));
+
+    if ($signature === '') {
+        return false;
+    }
+
+    $expected = hash_hmac('sha256', $body, $secret);
+    $normalizedSignature = str_starts_with($signature, 'sha256=') ? substr($signature, 7) : $signature;
+
+    return hash_equals($expected, $normalizedSignature);
+}

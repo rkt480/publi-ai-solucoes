@@ -3528,6 +3528,23 @@ textarea:focus {
   font-weight: 600;
 }
 
+.whatsapp-crm-page .wa-sync-action {
+  margin-left: auto;
+  min-width: max-content;
+  padding: 10px 13px;
+  color: #0f766e;
+  background: #ccfbf1;
+  border: 1px solid rgba(20, 184, 166, 0.22);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 850;
+}
+
+.whatsapp-crm-page .wa-sync-action:hover {
+  background: #99f6e4;
+  transform: translateY(-1px);
+}
+
 .whatsapp-crm-page .wa-header-actions,
 .whatsapp-crm-page .wa-thread-actions {
   display: flex;

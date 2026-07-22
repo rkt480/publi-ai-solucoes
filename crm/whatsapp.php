@@ -22,6 +22,7 @@ $sent = ($_GET['sent'] ?? '') === '1';
 $sendError = trim((string) ($_GET['send_error'] ?? ''));
 $scheduled = ($_GET['scheduled'] ?? '') === '1';
 $calendarError = (string) ($_GET['calendar_error'] ?? '');
+$pilotSyncRequested = ($_GET['pilot_sync'] ?? '') === '1';
 $pilotSyncResult = null;
 $calendarErrorMessages = [
     'not_connected' => 'Conecte o Google Agenda nas configurações antes de criar agendamentos.',
@@ -601,7 +602,7 @@ if ($sendProvider !== $activeProvider) {
 }
 
 if (is_array($activeLead) && $sendProvider === 'pilot_status' && $activeNumber !== '') {
-    $pilotSyncResult = pilot_status_sync_recent_inbound_messages($activeNumber, 48);
+    $pilotSyncResult = pilot_status_sync_recent_inbound_messages($activeNumber, $pilotSyncRequested ? 168 : 48);
 
     if (($pilotSyncResult['ok'] ?? false) === true && (int) ($pilotSyncResult['synced'] ?? 0) > 0) {
         $refreshedLeads = crm_read_leads();
@@ -688,6 +689,27 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
           <div class="wa-toast success"><?= (int) $pilotSyncResult['synced'] ?> mensagem(ns) recebida(s) pela Pilot sincronizada(s).</div>
         <?php endif; ?>
 
+        <?php if ($pilotSyncRequested && is_array($pilotSyncResult) && ($pilotSyncResult['ok'] ?? false) === true && (int) ($pilotSyncResult['synced'] ?? 0) === 0): ?>
+          <?php $pilotSkipReasons = is_array($pilotSyncResult['skip_reasons'] ?? null) ? $pilotSyncResult['skip_reasons'] : []; ?>
+          <div class="wa-toast">
+            Pilot consultada: <?= (int) ($pilotSyncResult['total'] ?? 0) ?> mensagem(ns) no histórico das últimas <?= (int) ($pilotSyncResult['hours'] ?? 0) ?>h,
+            <?= (int) ($pilotSyncResult['skipped'] ?? 0) ?> ignorada(s)
+            <?php if ((int) ($pilotSkipReasons['other_number'] ?? 0) > 0): ?>
+              por serem de outro número.
+            <?php elseif ((int) ($pilotSkipReasons['duplicate'] ?? 0) > 0): ?>
+              por já estarem no CRM.
+            <?php elseif ((int) ($pilotSkipReasons['invalid'] ?? 0) > 0): ?>
+              por estarem sem telefone/conteúdo utilizável.
+            <?php else: ?>
+              para este contato.
+            <?php endif; ?>
+          </div>
+        <?php endif; ?>
+
+        <?php if (is_array($pilotSyncResult) && ($pilotSyncResult['ok'] ?? false) !== true): ?>
+          <div class="wa-toast">Falha ao consultar histórico da Pilot: <?= htmlspecialchars((string) ($pilotSyncResult['error'] ?? 'Erro desconhecido.')) ?></div>
+        <?php endif; ?>
+
         <?php if ($scheduled): ?>
           <div class="wa-toast success">Agendamento criado no Google Agenda.</div>
         <?php endif; ?>
@@ -756,6 +778,12 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
               <h2><?= htmlspecialchars((string) ($activeLead['name'] ?? 'Contato WhatsApp')) ?></h2>
               <p><?= htmlspecialchars($activeNumber) ?> · <?= htmlspecialchars($threadProviderSummary) ?> · <?= htmlspecialchars(whatsapp_page_service_window_label($serviceWindow)) ?></p>
             </div>
+            <?php if ($sendProvider === 'pilot_status'): ?>
+              <a
+                class="wa-sync-action"
+                href="whatsapp.php?provider=<?= htmlspecialchars($providerFilter) ?>&lead=<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?><?= htmlspecialchars($sendProviderLinkParam) ?>&pilot_sync=1"
+              >Sincronizar Pilot</a>
+            <?php endif; ?>
           </header>
 
           <div class="wa-message-surface">

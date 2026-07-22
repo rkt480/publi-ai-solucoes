@@ -484,6 +484,18 @@ function pilot_status_message_history(DateTimeInterface $startDate, ?DateTimeInt
     return pilot_status_get_request('/v1/messages/history', $query, 30);
 }
 
+function pilot_status_unread_messages(int $pageSize = 50): array
+{
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    return pilot_status_get_request('/v1/messages/unread', [
+        'page' => 1,
+        'pageSize' => max(1, min(100, $pageSize)),
+    ], 30);
+}
+
 function pilot_status_response_messages(mixed $response): array
 {
     if (!is_array($response)) {
@@ -602,19 +614,72 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
     $normalizedNumber = crm_normalize_whatsapp_number($number);
     $startDate = new DateTimeImmutable('-' . max(1, $hours) . ' hours');
     $historyResult = pilot_status_message_history($startDate, null, 100);
+    $unreadResult = pilot_status_unread_messages(100);
+    $historyOk = ($historyResult['ok'] ?? false) === true;
+    $unreadOk = ($unreadResult['ok'] ?? false) === true;
 
-    if (($historyResult['ok'] ?? false) !== true) {
+    if (!$historyOk && !$unreadOk) {
+        $historyError = (string) ($historyResult['error'] ?? 'Histórico indisponível.');
+        $unreadError = (string) ($unreadResult['error'] ?? 'Não lidas indisponível.');
         pilot_status_log('Falha ao sincronizar histórico da Pilot Status.', [
+            'number' => $normalizedNumber,
+            'history_error' => $historyError,
+            'unread_error' => $unreadError,
+        ]);
+
+        return [
+            'ok' => false,
+            'error' => $historyError . ' / ' . $unreadError,
+            'synced' => 0,
+            'skipped' => 0,
+            'total' => 0,
+            'hours' => max(1, $hours),
+        ];
+    }
+
+    if (!$historyOk) {
+        pilot_status_log('Histórico da Pilot Status indisponível; usando não lidas.', [
             'number' => $normalizedNumber,
             'error' => (string) ($historyResult['error'] ?? 'Erro desconhecido.'),
         ]);
-
-        return $historyResult + ['synced' => 0, 'skipped' => 0];
     }
 
-    $items = pilot_status_response_messages($historyResult['response'] ?? []);
+    if (!$unreadOk) {
+        pilot_status_log('Mensagens não lidas da Pilot Status indisponíveis; usando histórico.', [
+            'number' => $normalizedNumber,
+            'error' => (string) ($unreadResult['error'] ?? 'Erro desconhecido.'),
+        ]);
+    }
+
+    $itemsByKey = [];
+
+    foreach ([
+        'history' => $historyOk ? pilot_status_response_messages($historyResult['response'] ?? []) : [],
+        'unread' => $unreadOk ? pilot_status_response_messages($unreadResult['response'] ?? []) : [],
+    ] as $source => $sourceItems) {
+        foreach ($sourceItems as $index => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+
+            $key = trim((string) ($item['id'] ?? $item['externalMessageId'] ?? $item['messageId'] ?? ''));
+
+            if ($key === '') {
+                $key = $source . ':' . (string) $index;
+            }
+
+            $itemsByKey[$key] = $item;
+        }
+    }
+
+    $items = array_values($itemsByKey);
     $synced = 0;
     $skipped = 0;
+    $skipReasons = [
+        'invalid' => 0,
+        'other_number' => 0,
+        'duplicate' => 0,
+    ];
 
     foreach ($items as $item) {
         if (!is_array($item)) {
@@ -625,11 +690,13 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
 
         if ($incoming === []) {
             $skipped++;
+            $skipReasons['invalid']++;
             continue;
         }
 
         if ($normalizedNumber !== '' && (string) $incoming['number'] !== $normalizedNumber) {
             $skipped++;
+            $skipReasons['other_number']++;
             continue;
         }
 
@@ -651,6 +718,7 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
 
         if (pilot_status_lead_has_message_reference($lead, $incoming)) {
             $skipped++;
+            $skipReasons['duplicate']++;
             continue;
         }
 
@@ -670,19 +738,22 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
         $synced++;
     }
 
-    if ($synced > 0 || $skipped > 0) {
-        pilot_status_log('Histórico da Pilot Status sincronizado.', [
-            'number' => $normalizedNumber,
-            'synced' => $synced,
-            'skipped' => $skipped,
-        ]);
-    }
+    pilot_status_log('Histórico da Pilot Status sincronizado.', [
+        'number' => $normalizedNumber,
+        'synced' => $synced,
+        'skipped' => $skipped,
+        'skip_reasons' => $skipReasons,
+        'total' => count($items),
+        'hours' => max(1, $hours),
+    ]);
 
     return [
         'ok' => true,
         'synced' => $synced,
         'skipped' => $skipped,
+        'skip_reasons' => $skipReasons,
         'total' => count($items),
+        'hours' => max(1, $hours),
     ];
 }
 

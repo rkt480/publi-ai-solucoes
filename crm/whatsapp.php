@@ -22,6 +22,7 @@ $sent = ($_GET['sent'] ?? '') === '1';
 $sendError = trim((string) ($_GET['send_error'] ?? ''));
 $scheduled = ($_GET['scheduled'] ?? '') === '1';
 $calendarError = (string) ($_GET['calendar_error'] ?? '');
+$pilotSyncResult = null;
 $calendarErrorMessages = [
     'not_connected' => 'Conecte o Google Agenda nas configurações antes de criar agendamentos.',
     'lead_not_found' => 'Lead não encontrado para criar agendamento.',
@@ -246,6 +247,28 @@ function whatsapp_page_messages_for_lead(array $lead): array
     }
 
     usort($messages, static fn(array $a, array $b): int => strtotime((string) $a['at']) <=> strtotime((string) $b['at']));
+
+    return $messages;
+}
+
+function whatsapp_page_unique_sorted_messages(array $messages): array
+{
+    $uniqueMessages = [];
+
+    foreach ($messages as $message) {
+        $messageTimestamp = whatsapp_page_timestamp((string) ($message['at'] ?? ''));
+        $key = implode('|', [
+            (string) ($message['direction'] ?? ''),
+            (string) ($message['provider'] ?? ''),
+            $messageTimestamp > 0 ? date('Y-m-d H:i', $messageTimestamp) : '',
+            trim((string) ($message['text'] ?? '')),
+        ]);
+
+        $uniqueMessages[$key] = $message;
+    }
+
+    $messages = array_values($uniqueMessages);
+    usort($messages, static fn(array $a, array $b): int => whatsapp_page_timestamp((string) $a['at']) <=> whatsapp_page_timestamp((string) $b['at']));
 
     return $messages;
 }
@@ -505,22 +528,7 @@ foreach ($leads as $lead) {
 }
 
 foreach ($conversationGroups as $whatsapp => $conversation) {
-    $uniqueMessages = [];
-
-    foreach ($conversation['messages'] as $message) {
-        $messageTimestamp = whatsapp_page_timestamp((string) ($message['at'] ?? ''));
-        $key = implode('|', [
-            (string) ($message['direction'] ?? ''),
-            (string) ($message['provider'] ?? ''),
-            $messageTimestamp > 0 ? date('Y-m-d H:i', $messageTimestamp) : '',
-            trim((string) ($message['text'] ?? '')),
-        ]);
-
-        $uniqueMessages[$key] = $message;
-    }
-
-    $messages = array_values($uniqueMessages);
-    usort($messages, static fn(array $a, array $b): int => whatsapp_page_timestamp((string) $a['at']) <=> whatsapp_page_timestamp((string) $b['at']));
+    $messages = whatsapp_page_unique_sorted_messages($conversation['messages']);
     $lastMessage = end($messages);
     $lastAt = is_array($lastMessage) ? (string) $lastMessage['at'] : (string) $conversation['last_at'];
     $preview = is_array($lastMessage) ? (string) $lastMessage['text'] : 'Sem mensagens registradas ainda.';
@@ -592,6 +600,34 @@ if ($sendProvider !== $activeProvider) {
     $threadProviderSummary .= ' / envio ' . whatsapp_page_provider_label($sendProvider);
 }
 
+if (is_array($activeLead) && $sendProvider === 'pilot_status' && $activeNumber !== '') {
+    $pilotSyncResult = pilot_status_sync_recent_inbound_messages($activeNumber, 48);
+
+    if (($pilotSyncResult['ok'] ?? false) === true && (int) ($pilotSyncResult['synced'] ?? 0) > 0) {
+        $refreshedLeads = crm_read_leads();
+        $refreshedMessages = [];
+        $refreshedLead = null;
+
+        foreach ($refreshedLeads as $lead) {
+            if (crm_normalize_lead_whatsapp((string) ($lead['whatsapp'] ?? '')) !== $activeNumber) {
+                continue;
+            }
+
+            $refreshedMessages = array_merge($refreshedMessages, whatsapp_page_messages_for_lead($lead));
+
+            if ((string) ($lead['id'] ?? '') === (string) ($activeLead['id'] ?? '')) {
+                $refreshedLead = $lead;
+            }
+        }
+
+        if (is_array($refreshedLead)) {
+            $activeLead = $refreshedLead;
+        }
+
+        $activeMessages = whatsapp_page_unique_sorted_messages($refreshedMessages);
+    }
+}
+
 $serviceWindow = is_array($activeLead)
     ? whatsapp_page_service_window($sendProvider, $activeNumber, $activeMessages)
     : ['ok' => true, 'open' => true, 'window_type' => 'NONE', 'last_inbound_at' => '', 'expires_at' => '', 'source' => 'crm'];
@@ -646,6 +682,10 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
 
         <?php if ($sendError !== ''): ?>
           <div class="wa-toast"><?= htmlspecialchars($sendError) ?></div>
+        <?php endif; ?>
+
+        <?php if (is_array($pilotSyncResult) && ($pilotSyncResult['ok'] ?? false) === true && (int) ($pilotSyncResult['synced'] ?? 0) > 0): ?>
+          <div class="wa-toast success"><?= (int) $pilotSyncResult['synced'] ?> mensagem(ns) recebida(s) pela Pilot sincronizada(s).</div>
         <?php endif; ?>
 
         <?php if ($scheduled): ?>

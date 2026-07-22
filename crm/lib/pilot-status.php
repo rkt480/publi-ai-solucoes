@@ -465,6 +465,227 @@ function pilot_status_send_followup(array $queueItem): array
     return pilot_status_send_text($number, pilot_status_render_custom_message((string) $queueItem['message'], $queueItem));
 }
 
+function pilot_status_message_history(DateTimeInterface $startDate, ?DateTimeInterface $endDate = null, int $pageSize = 50): array
+{
+    if (!pilot_status_is_configured()) {
+        return ['ok' => false, 'error' => 'Pilot Status ainda não configurada.'];
+    }
+
+    $query = [
+        'startDate' => $startDate->format(DateTimeInterface::ATOM),
+        'page' => 1,
+        'pageSize' => max(1, min(100, $pageSize)),
+    ];
+
+    if ($endDate instanceof DateTimeInterface) {
+        $query['endDate'] = $endDate->format(DateTimeInterface::ATOM);
+    }
+
+    return pilot_status_get_request('/v1/messages/history', $query, 30);
+}
+
+function pilot_status_response_messages(mixed $response): array
+{
+    if (!is_array($response)) {
+        return [];
+    }
+
+    if (is_array($response['messages'] ?? null)) {
+        return $response['messages'];
+    }
+
+    if (is_array($response['data']['messages'] ?? null)) {
+        return $response['data']['messages'];
+    }
+
+    if (array_is_list($response)) {
+        return $response;
+    }
+
+    return [];
+}
+
+function pilot_status_history_item_to_incoming(array $item): array
+{
+    $direction = strtoupper(trim((string) ($item['direction'] ?? '')));
+
+    if ($direction !== '' && $direction !== 'INBOUND') {
+        return [];
+    }
+
+    $number = crm_normalize_whatsapp_number((string) (
+        $item['participantPhone']
+        ?? $item['from']
+        ?? $item['contactPhone']
+        ?? $item['phone']
+        ?? ''
+    ));
+
+    if ($number === '') {
+        return [];
+    }
+
+    $text = trim((string) (
+        $item['text']
+        ?? $item['content']
+        ?? $item['mediaCaption']
+        ?? ''
+    ));
+    $media = is_array($item['media'] ?? null) ? $item['media'] : [];
+
+    if ($text === '' && $media !== []) {
+        $mediaType = trim((string) ($media['mimeType'] ?? $item['messageType'] ?? $item['type'] ?? 'mídia'));
+        $mediaUrl = trim((string) ($media['url'] ?? ''));
+        $text = 'Mídia recebida pela Pilot Status' . ($mediaType !== '' ? ' (' . $mediaType . ')' : '') . ($mediaUrl !== '' ? "\n" . $mediaUrl : '');
+    }
+
+    if ($text === '') {
+        $text = 'Mensagem recebida pela Pilot Status.';
+    }
+
+    return [
+        'id' => trim((string) ($item['id'] ?? '')),
+        'message_id' => trim((string) ($item['externalMessageId'] ?? $item['messageId'] ?? '')),
+        'conversation_id' => trim((string) ($item['conversationId'] ?? '')),
+        'number' => $number,
+        'name' => trim((string) ($item['participantName'] ?? $item['fromName'] ?? '')),
+        'text' => $text,
+        'type' => trim((string) ($item['messageType'] ?? $item['type'] ?? '')),
+        'created_at' => trim((string) ($item['providerTimestamp'] ?? $item['createdAt'] ?? '')),
+        'redacted' => !empty($item['redacted']),
+    ];
+}
+
+function pilot_status_sync_reference_note(array $incoming): string
+{
+    $lines = ['Referência Pilot Status'];
+
+    if (($incoming['id'] ?? '') !== '') {
+        $lines[] = 'Pilot ID: ' . (string) $incoming['id'];
+    }
+
+    if (($incoming['message_id'] ?? '') !== '') {
+        $lines[] = 'Message ID: ' . (string) $incoming['message_id'];
+    }
+
+    if (($incoming['conversation_id'] ?? '') !== '') {
+        $lines[] = 'Conversation ID: ' . (string) $incoming['conversation_id'];
+    }
+
+    return implode("\n", $lines);
+}
+
+function pilot_status_lead_has_message_reference(array $lead, array $incoming): bool
+{
+    $haystack = implode("\n", [
+        (string) ($lead['message'] ?? ''),
+        (string) ($lead['notes'] ?? ''),
+    ]);
+
+    foreach ([
+        (string) ($incoming['id'] ?? ''),
+        (string) ($incoming['message_id'] ?? ''),
+        (string) ($incoming['conversation_id'] ?? ''),
+    ] as $needle) {
+        $needle = trim($needle);
+
+        if ($needle !== '' && str_contains($haystack, $needle)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function pilot_status_sync_recent_inbound_messages(string $number = '', int $hours = 48): array
+{
+    $normalizedNumber = crm_normalize_whatsapp_number($number);
+    $startDate = new DateTimeImmutable('-' . max(1, $hours) . ' hours');
+    $historyResult = pilot_status_message_history($startDate, null, 100);
+
+    if (($historyResult['ok'] ?? false) !== true) {
+        pilot_status_log('Falha ao sincronizar histórico da Pilot Status.', [
+            'number' => $normalizedNumber,
+            'error' => (string) ($historyResult['error'] ?? 'Erro desconhecido.'),
+        ]);
+
+        return $historyResult + ['synced' => 0, 'skipped' => 0];
+    }
+
+    $items = pilot_status_response_messages($historyResult['response'] ?? []);
+    $synced = 0;
+    $skipped = 0;
+
+    foreach ($items as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+
+        $incoming = pilot_status_history_item_to_incoming($item);
+
+        if ($incoming === []) {
+            $skipped++;
+            continue;
+        }
+
+        if ($normalizedNumber !== '' && (string) $incoming['number'] !== $normalizedNumber) {
+            $skipped++;
+            continue;
+        }
+
+        $leadPayload = [
+            'name' => (string) (($incoming['name'] ?? '') !== '' ? $incoming['name'] : 'Contato WhatsApp ' . substr((string) $incoming['number'], -4)),
+            'whatsapp' => (string) $incoming['number'],
+            'company' => 'Não informado',
+            'segment' => 'WhatsApp',
+            'advertises' => 'whatsapp',
+            'message' => (string) $incoming['text'],
+            'page' => 'Pilot Status',
+            'utm_source' => 'pilot_status',
+            'utm_medium' => 'whatsapp',
+            'utm_campaign' => 'historico_sincronizado',
+            'landing_path' => 'crm/lib/pilot-status.php',
+        ];
+        $leadResult = crm_create_lead_once($leadPayload);
+        $lead = $leadResult['lead'];
+
+        if (pilot_status_lead_has_message_reference($lead, $incoming)) {
+            $skipped++;
+            continue;
+        }
+
+        $receivedAt = strtotime((string) ($incoming['created_at'] ?? ''));
+        $receivedLabel = $receivedAt !== false ? date('d/m/Y H:i', $receivedAt) : date('d/m/Y H:i');
+        $referenceNote = pilot_status_sync_reference_note($incoming);
+
+        if (($leadResult['created'] ?? false) === true) {
+            crm_append_lead_note((string) $lead['id'], $referenceNote);
+        } else {
+            crm_append_lead_note(
+                (string) $lead['id'],
+                'Mensagem recebida pela Pilot Status em ' . $receivedLabel . ":\n" . (string) $incoming['text'] . "\n\n" . $referenceNote
+            );
+        }
+
+        $synced++;
+    }
+
+    if ($synced > 0 || $skipped > 0) {
+        pilot_status_log('Histórico da Pilot Status sincronizado.', [
+            'number' => $normalizedNumber,
+            'synced' => $synced,
+            'skipped' => $skipped,
+        ]);
+    }
+
+    return [
+        'ok' => true,
+        'synced' => $synced,
+        'skipped' => $skipped,
+        'total' => count($items),
+    ];
+}
+
 function pilot_status_read_path(array $payload, array $path): mixed
 {
     $value = $payload;

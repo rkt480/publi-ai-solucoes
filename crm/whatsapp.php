@@ -1110,20 +1110,27 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
       </aside>
     </main>
     <script>
-      document.querySelectorAll(".wa-message-surface").forEach((surface) => {
+      const scrollMessageSurfaceToBottom = (surface) => {
         surface.scrollTop = surface.scrollHeight;
-      });
+      };
+
+      document.querySelectorAll(".wa-message-surface").forEach(scrollMessageSurfaceToBottom);
 
       const searchInput = document.querySelector("[data-wa-search]");
+      const applyChatSearch = () => {
+        if (!searchInput) {
+          return;
+        }
+
+        const query = searchInput.value.trim().toLocaleLowerCase("pt-BR");
+
+        document.querySelectorAll("[data-wa-chat]").forEach((chat) => {
+          chat.hidden = query !== "" && !chat.dataset.search.includes(query);
+        });
+      };
 
       if (searchInput) {
-        searchInput.addEventListener("input", () => {
-          const query = searchInput.value.trim().toLocaleLowerCase("pt-BR");
-
-          document.querySelectorAll("[data-wa-chat]").forEach((chat) => {
-            chat.hidden = query !== "" && !chat.dataset.search.includes(query);
-          });
-        });
+        searchInput.addEventListener("input", applyChatSearch);
       }
 
       document.querySelectorAll("[data-wa-send-provider]").forEach((select) => {
@@ -1145,6 +1152,67 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
           }
         });
       });
+
+      const activeThread = document.querySelector(".wa-thread .wa-message-surface");
+
+      if (activeThread) {
+        let refreshInProgress = false;
+
+        const refreshWhatsappThread = async () => {
+          if (refreshInProgress || document.hidden) {
+            return;
+          }
+
+          refreshInProgress = true;
+
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.set("auto_refresh", String(Date.now()));
+
+            const response = await fetch(url.toString(), {
+              headers: { "X-Requested-With": "fetch" },
+              cache: "no-store",
+            });
+
+            if (!response.ok) {
+              return;
+            }
+
+            const html = await response.text();
+            const doc = new DOMParser().parseFromString(html, "text/html");
+            const nextSurface = doc.querySelector(".wa-thread .wa-message-surface");
+            const currentSurface = document.querySelector(".wa-thread .wa-message-surface");
+
+            if (nextSurface && currentSurface && nextSurface.innerHTML !== currentSurface.innerHTML) {
+              const distanceFromBottom = currentSurface.scrollHeight - currentSurface.scrollTop - currentSurface.clientHeight;
+              currentSurface.innerHTML = nextSurface.innerHTML;
+
+              if (distanceFromBottom < 120) {
+                scrollMessageSurfaceToBottom(currentSurface);
+              }
+            }
+
+            const nextChatList = doc.querySelector(".wa-chat-list");
+            const currentChatList = document.querySelector(".wa-chat-list");
+
+            if (nextChatList && currentChatList && nextChatList.innerHTML !== currentChatList.innerHTML) {
+              currentChatList.innerHTML = nextChatList.innerHTML;
+              applyChatSearch();
+            }
+
+            const nextHeaderSummary = doc.querySelector(".wa-thread-header p");
+            const currentHeaderSummary = document.querySelector(".wa-thread-header p");
+
+            if (nextHeaderSummary && currentHeaderSummary) {
+              currentHeaderSummary.textContent = nextHeaderSummary.textContent;
+            }
+          } finally {
+            refreshInProgress = false;
+          }
+        };
+
+        setInterval(refreshWhatsappThread, 3000);
+      }
     </script>
   </body>
 </html>

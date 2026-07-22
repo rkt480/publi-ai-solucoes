@@ -184,6 +184,14 @@ function whatsapp_page_messages_for_lead(array $lead): array
                 continue;
             }
 
+            if (preg_match('/^Status Pilot Status em [0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}:/', $block) === 1) {
+                continue;
+            }
+
+            if (str_starts_with($block, 'Referência Pilot Status')) {
+                continue;
+            }
+
             if (preg_match('/^Mensagem recebida pelo BTZap em ([0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}):\n(.+)$/s', $block, $match) === 1) {
                 $messages[] = [
                     'direction' => 'incoming',
@@ -227,11 +235,17 @@ function whatsapp_page_messages_for_lead(array $lead): array
                     $sentProvider = 'pilot_status';
                 }
 
+                $sentText = preg_replace(
+                    '/\n(?:Pilot ID|Message ID|Correlação|Status inicial|Número de origem): .*/',
+                    '',
+                    trim((string) $match[3])
+                ) ?? trim((string) $match[3]);
+
                 $messages[] = [
                     'direction' => 'outgoing',
                     'provider' => $sentProvider,
                     'at' => whatsapp_page_parse_br_datetime((string) $match[2]),
-                    'text' => trim((string) $match[3]),
+                    'text' => trim($sentText),
                     'label' => 'Enviada via ' . trim((string) $match[1]),
                 ];
                 continue;

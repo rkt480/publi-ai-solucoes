@@ -22,15 +22,24 @@ $templateId = trim((string) ($_POST['template_id'] ?? ''));
 $templateLanguage = trim((string) ($_POST['template_language'] ?? 'pt_BR'));
 $templateVariablesJson = trim((string) ($_POST['template_variables'] ?? '{}'));
 $providerFilter = trim((string) ($_POST['provider_filter'] ?? 'all'));
+$requestedSendProvider = trim((string) ($_POST['send_provider'] ?? ''));
 
 if (!in_array($providerFilter, ['all', 'meta_cloud', 'btzap', 'pilot_status'], true)) {
     $providerFilter = 'all';
+}
+
+if (!in_array($requestedSendProvider, ['meta_cloud', 'btzap', 'pilot_status'], true)) {
+    $requestedSendProvider = '';
 }
 
 $redirect = 'whatsapp.php?provider=' . rawurlencode($providerFilter);
 
 if ($leadId !== '') {
     $redirect .= '&lead=' . rawurlencode($leadId);
+}
+
+if ($requestedSendProvider !== '') {
+    $redirect .= '&send_provider=' . rawurlencode($requestedSendProvider);
 }
 
 if (!in_array($messageMode, ['text', 'template'], true)) {
@@ -55,13 +64,18 @@ if ($lead === null) {
 }
 
 $number = crm_normalize_lead_whatsapp((string) ($lead['whatsapp'] ?? ''));
+$sendProvider = crm_whatsapp_send_provider_for_lead($lead, $requestedSendProvider !== '' ? $requestedSendProvider : null);
+
+if ($requestedSendProvider === '') {
+    $redirect .= '&send_provider=' . rawurlencode($sendProvider);
+}
 
 if ($number === '') {
     header('Location: ' . $redirect . '&send_error=' . rawurlencode('Este contato não tem WhatsApp válido.'));
     exit;
 }
 
-$providerLabel = crm_whatsapp_provider_label();
+$providerLabel = crm_whatsapp_provider_label($sendProvider);
 $variables = [];
 
 if ($messageMode === 'template' && $templateVariablesJson !== '') {
@@ -80,8 +94,8 @@ if ($messageMode === 'template' && $templateVariablesJson !== '') {
 }
 
 $result = $messageMode === 'template'
-    ? crm_whatsapp_send_template($number, $templateId, $templateLanguage, $variables)
-    : crm_whatsapp_send_text($number, $message, false);
+    ? crm_whatsapp_send_template_via($sendProvider, $number, $templateId, $templateLanguage, $variables)
+    : crm_whatsapp_send_text_via($sendProvider, $number, $message, false);
 
 if (($result['ok'] ?? false) === true) {
     $historyText = $message;

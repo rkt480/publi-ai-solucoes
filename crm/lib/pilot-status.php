@@ -433,6 +433,12 @@ function pilot_status_send_lead_notification(array $lead): array
         return ['ok' => false, 'error' => 'Número interno do WhatsApp não configurado.'];
     }
 
+    $sourceNumber = crm_normalize_whatsapp_number((string) ($lead['utm_content'] ?? ''));
+
+    if ($sourceNumber !== '' && $number === $sourceNumber) {
+        return ['ok' => true, 'skipped' => true, 'reason' => 'Notificação interna ignorada para evitar envio do número conectado para ele mesmo.'];
+    }
+
     $result = pilot_status_send_text($number, pilot_status_render_internal_notification($lead));
 
     if (($result['ok'] ?? false) === true) {
@@ -525,11 +531,15 @@ function pilot_status_phone_field_score(string $key, string $raw): int
         }
     }
 
-    foreach (['destination', 'to', 'recipient'] as $outgoingHint) {
+    foreach (['destination', 'recipient', 'source', 'connected', 'own'] as $outgoingHint) {
         if (str_contains($key, $outgoingHint)) {
             $score -= 30;
             break;
         }
+    }
+
+    if (in_array($key, ['to', 'tonumber'], true)) {
+        $score -= 30;
     }
 
     return $score;
@@ -573,29 +583,50 @@ function pilot_status_find_phone_payload_value(array $payload): array
         ['contactReplyTo'],
         ['from'],
         ['sender'],
+        ['fromNumber'],
         ['remoteJid'],
         ['number'],
         ['phone'],
         ['whatsapp'],
+        ['senderPn'],
+        ['cleanedSenderPn'],
         ['contact', 'number'],
         ['contact', 'phone'],
         ['contact', 'waId'],
         ['data', 'contactReplyTo'],
         ['data', 'from'],
         ['data', 'sender'],
+        ['data', 'fromNumber'],
         ['data', 'remoteJid'],
         ['data', 'number'],
         ['data', 'phone'],
+        ['data', 'senderPn'],
+        ['data', 'cleanedSenderPn'],
         ['data', 'contact', 'number'],
         ['message', 'from'],
         ['message', 'sender'],
+        ['message', 'fromNumber'],
         ['message', 'remoteJid'],
         ['message', 'contactReplyTo'],
         ['message', 'contact', 'number'],
         ['data', 'message', 'from'],
         ['data', 'message', 'sender'],
+        ['data', 'message', 'fromNumber'],
         ['data', 'message', 'remoteJid'],
         ['data', 'message', 'contactReplyTo'],
+        ['key', 'remoteJid'],
+        ['key', 'senderPn'],
+        ['key', 'cleanedSenderPn'],
+        ['messages', 'key', 'remoteJid'],
+        ['messages', 'key', 'senderPn'],
+        ['messages', 'key', 'cleanedSenderPn'],
+        ['data', 'key', 'remoteJid'],
+        ['data', 'key', 'senderPn'],
+        ['data', 'key', 'cleanedSenderPn'],
+        ['data', 'messages', 'key', 'remoteJid'],
+        ['data', 'messages', 'key', 'senderPn'],
+        ['data', 'messages', 'key', 'cleanedSenderPn'],
+        ['data', 'message', 'key', 'remoteJid'],
     ] as $path) {
         $value = pilot_status_read_path($payload, $path);
 
@@ -645,6 +676,11 @@ function pilot_status_payload_is_from_me(array $payload): bool
         ['message', 'from_me'],
         ['message', 'isFromMe'],
         ['message', 'direction'],
+        ['key', 'fromMe'],
+        ['messages', 'key', 'fromMe'],
+        ['data', 'key', 'fromMe'],
+        ['data', 'messages', 'key', 'fromMe'],
+        ['data', 'message', 'key', 'fromMe'],
         ['data', 'message', 'fromMe'],
         ['data', 'message', 'from_me'],
         ['data', 'message', 'isFromMe'],
@@ -671,27 +707,73 @@ function pilot_status_payload_is_from_me(array $payload): bool
 function pilot_status_extract_incoming_message(array $payload): array
 {
     $phone = pilot_status_find_phone_payload_value($payload);
+    $to = crm_normalize_whatsapp_number(pilot_status_first_payload_value($payload, [
+        ['to'],
+        ['toNumber'],
+        ['destinationNumber'],
+        ['recipient'],
+        ['sourceNumber'],
+        ['data', 'to'],
+        ['data', 'toNumber'],
+        ['data', 'destinationNumber'],
+        ['data', 'recipient'],
+        ['data', 'sourceNumber'],
+        ['message', 'to'],
+        ['message', 'toNumber'],
+        ['message', 'sourceNumber'],
+        ['messages', 'to'],
+        ['messages', 'toNumber'],
+        ['messages', 'sourceNumber'],
+        ['data', 'message', 'to'],
+        ['data', 'message', 'toNumber'],
+        ['data', 'message', 'sourceNumber'],
+        ['data', 'messages', 'to'],
+        ['data', 'messages', 'toNumber'],
+        ['data', 'messages', 'sourceNumber'],
+    ]));
     $text = pilot_status_first_payload_value($payload, [
         ['text'],
         ['body'],
         ['content'],
+        ['messageBody'],
         ['mediaCaption'],
         ['message'],
         ['message', 'text'],
         ['message', 'body'],
         ['message', 'content'],
+        ['message', 'messageBody'],
         ['message', 'mediaCaption'],
         ['message', 'conversation'],
         ['data', 'text'],
         ['data', 'body'],
         ['data', 'content'],
+        ['data', 'messageBody'],
         ['data', 'mediaCaption'],
         ['data', 'message'],
         ['data', 'message', 'text'],
         ['data', 'message', 'body'],
         ['data', 'message', 'content'],
+        ['data', 'message', 'messageBody'],
         ['data', 'message', 'mediaCaption'],
         ['data', 'message', 'conversation'],
+        ['messages', 'messageBody'],
+        ['messages', 'message', 'conversation'],
+        ['messages', 'message', 'extendedTextMessage', 'text'],
+        ['messages', 'message', 'imageMessage', 'caption'],
+        ['messages', 'message', 'videoMessage', 'caption'],
+        ['data', 'messages', 'messageBody'],
+        ['data', 'messages', 'message', 'conversation'],
+        ['data', 'messages', 'message', 'extendedTextMessage', 'text'],
+        ['data', 'messages', 'message', 'imageMessage', 'caption'],
+        ['data', 'messages', 'message', 'videoMessage', 'caption'],
+        ['data', 'message', 'message', 'conversation'],
+        ['data', 'message', 'extendedTextMessage', 'text'],
+        ['data', 'message', 'imageMessage', 'caption'],
+        ['data', 'message', 'videoMessage', 'caption'],
+        ['message', 'message', 'conversation'],
+        ['message', 'extendedTextMessage', 'text'],
+        ['message', 'imageMessage', 'caption'],
+        ['message', 'videoMessage', 'caption'],
     ]);
     $name = pilot_status_first_payload_value($payload, [
         ['name'],
@@ -705,7 +787,15 @@ function pilot_status_extract_incoming_message(array $payload): array
         ['message', 'pushName'],
         ['message', 'senderName'],
         ['message', 'contact', 'name'],
+        ['messages', 'name'],
+        ['messages', 'participantName'],
+        ['messages', 'pushName'],
+        ['messages', 'senderName'],
         ['data', 'name'],
+        ['data', 'messages', 'name'],
+        ['data', 'messages', 'participantName'],
+        ['data', 'messages', 'pushName'],
+        ['data', 'messages', 'senderName'],
         ['data', 'participantName'],
         ['data', 'pushName'],
         ['data', 'senderName'],
@@ -720,15 +810,21 @@ function pilot_status_extract_incoming_message(array $payload): array
         ['messageId'],
         ['wamid'],
         ['externalMessageId'],
+        ['key', 'id'],
         ['message', 'id'],
         ['message', 'messageId'],
         ['message', 'wamid'],
+        ['message', 'key', 'id'],
+        ['messages', 'key', 'id'],
         ['data', 'id'],
         ['data', 'messageId'],
         ['data', 'wamid'],
+        ['data', 'key', 'id'],
+        ['data', 'messages', 'key', 'id'],
         ['data', 'message', 'id'],
         ['data', 'message', 'messageId'],
         ['data', 'message', 'wamid'],
+        ['data', 'message', 'key', 'id'],
     ]);
     $type = pilot_status_first_payload_value($payload, [
         ['type'],
@@ -755,6 +851,7 @@ function pilot_status_extract_incoming_message(array $payload): array
         'id' => $id,
         'raw_number' => $phone['raw'],
         'number' => $phone['number'],
+        'to' => $to,
         'text' => $text,
         'name' => $name,
         'type' => $type,
@@ -795,9 +892,13 @@ function pilot_status_extract_incoming_messages(array $payload): array
             continue;
         }
 
-        foreach ($value as $item) {
-            if (is_array($item)) {
-                $payloads[] = $item;
+        if (!array_is_list($value)) {
+            $payloads[] = $value;
+        } else {
+            foreach ($value as $item) {
+                if (is_array($item)) {
+                    $payloads[] = $item;
+                }
             }
         }
     }

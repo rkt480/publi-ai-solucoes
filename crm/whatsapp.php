@@ -35,6 +35,12 @@ if (!in_array($providerFilter, ['all', 'meta_cloud', 'btzap', 'pilot_status'], t
     $providerFilter = 'all';
 }
 
+$sendProviderParam = trim((string) ($_GET['send_provider'] ?? ''));
+
+if (!in_array($sendProviderParam, ['meta_cloud', 'btzap', 'pilot_status'], true)) {
+    $sendProviderParam = '';
+}
+
 $requestedLeadId = trim((string) ($_GET['lead'] ?? ''));
 $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
 $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
@@ -46,26 +52,7 @@ $pilotStatusWebhookUrl = $baseUrl !== '' ? $baseUrl . '/api/pilot-status-webhook
 
 function whatsapp_page_provider_for_lead(array $lead): string
 {
-    $source = strtolower(implode(' ', [
-        (string) ($lead['utm_source'] ?? ''),
-        (string) ($lead['page'] ?? ''),
-        (string) ($lead['landing_path'] ?? ''),
-        (string) ($lead['notes'] ?? ''),
-    ]));
-
-    if (str_contains($source, 'meta_whatsapp') || str_contains($source, 'meta cloud')) {
-        return 'meta_cloud';
-    }
-
-    if (str_contains($source, 'pilot_status') || str_contains($source, 'pilot status') || str_contains($source, 'pilot-status')) {
-        return 'pilot_status';
-    }
-
-    if (str_contains($source, 'btzap')) {
-        return 'btzap';
-    }
-
-    return 'crm';
+    return crm_whatsapp_provider_for_lead($lead);
 }
 
 function whatsapp_page_provider_label(string $provider): string
@@ -579,13 +566,39 @@ $activeLead = is_array($requestedLead) ? $requestedLead : (is_array($activeConve
 $activeMessages = is_array($activeConversation) ? $activeConversation['messages'] : [];
 $activeProvider = is_array($activeConversation) ? (string) $activeConversation['provider'] : $provider;
 $activeNumber = is_array($activeLead) ? crm_normalize_lead_whatsapp((string) ($activeLead['whatsapp'] ?? '')) : '';
+$sendableProviders = crm_whatsapp_configured_send_providers();
+$defaultSendProvider = in_array($activeProvider, ['meta_cloud', 'btzap', 'pilot_status'], true) ? $activeProvider : $provider;
+$sendProvider = $sendProviderParam !== '' ? $sendProviderParam : $defaultSendProvider;
+
+if ($sendableProviders !== [] && !isset($sendableProviders[$sendProvider])) {
+    if (isset($sendableProviders[$defaultSendProvider])) {
+        $sendProvider = $defaultSendProvider;
+    } elseif (isset($sendableProviders[$provider])) {
+        $sendProvider = $provider;
+    } else {
+        $sendProvider = (string) array_key_first($sendableProviders);
+    }
+}
+
+if ($sendableProviders === []) {
+    $sendProvider = crm_whatsapp_sendable_provider($sendProvider);
+    $sendableProviders[$sendProvider] = crm_whatsapp_provider_label($sendProvider);
+}
+
+$sendProviderLinkParam = '&send_provider=' . rawurlencode($sendProvider);
+$threadProviderSummary = whatsapp_page_provider_label($activeProvider);
+
+if ($sendProvider !== $activeProvider) {
+    $threadProviderSummary .= ' / envio ' . whatsapp_page_provider_label($sendProvider);
+}
+
 $serviceWindow = is_array($activeLead)
-    ? whatsapp_page_service_window($provider, $activeNumber, $activeMessages)
+    ? whatsapp_page_service_window($sendProvider, $activeNumber, $activeMessages)
     : ['ok' => true, 'open' => true, 'window_type' => 'NONE', 'last_inbound_at' => '', 'expires_at' => '', 'source' => 'crm'];
 $requiresTemplate = is_array($activeLead)
-    && in_array($provider, ['meta_cloud', 'pilot_status'], true)
+    && in_array($sendProvider, ['meta_cloud', 'pilot_status'], true)
     && (($serviceWindow['open'] ?? true) === false);
-$availableTemplates = $requiresTemplate ? whatsapp_page_available_templates($provider) : [];
+$availableTemplates = $requiresTemplate ? whatsapp_page_available_templates($sendProvider) : [];
 $defaultTemplateLanguage = 'pt_BR';
 
 if (is_array($availableTemplates[0] ?? null)) {
@@ -670,7 +683,7 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
             <?php $leadName = (string) ($lead['name'] ?? 'Contato WhatsApp'); ?>
             <a
               class="wa-chat-item <?= $isActive ? 'active' : '' ?>"
-              href="whatsapp.php?provider=<?= htmlspecialchars($providerFilter) ?>&lead=<?= htmlspecialchars($leadId) ?>"
+              href="whatsapp.php?provider=<?= htmlspecialchars($providerFilter) ?>&lead=<?= htmlspecialchars($leadId) ?><?= htmlspecialchars($sendProviderLinkParam) ?>"
               data-wa-chat
               data-search="<?= htmlspecialchars(strtolower($leadName . ' ' . (string) ($lead['whatsapp'] ?? '') . ' ' . (string) $conversation['preview'])) ?>"
             >
@@ -701,7 +714,7 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
             <span class="wa-avatar large"><?= htmlspecialchars(strtoupper(substr(trim((string) ($activeLead['name'] ?? 'C')) ?: 'C', 0, 1))) ?></span>
             <div>
               <h2><?= htmlspecialchars((string) ($activeLead['name'] ?? 'Contato WhatsApp')) ?></h2>
-              <p><?= htmlspecialchars($activeNumber) ?> · <?= htmlspecialchars(whatsapp_page_provider_label($activeProvider)) ?> · <?= htmlspecialchars(whatsapp_page_service_window_label($serviceWindow)) ?></p>
+              <p><?= htmlspecialchars($activeNumber) ?> · <?= htmlspecialchars($threadProviderSummary) ?> · <?= htmlspecialchars(whatsapp_page_service_window_label($serviceWindow)) ?></p>
             </div>
           </header>
 
@@ -731,7 +744,22 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
               <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
               <input type="hidden" name="provider_filter" value="<?= htmlspecialchars($providerFilter) ?>" />
               <input type="hidden" name="message_mode" value="template" />
-              <div class="wa-template-fields">
+              <?php if (count($sendableProviders) <= 1): ?>
+                <input type="hidden" name="send_provider" value="<?= htmlspecialchars($sendProvider) ?>" />
+              <?php endif; ?>
+              <div class="wa-template-fields <?= count($sendableProviders) > 1 ? 'with-provider' : '' ?>">
+                <?php if (count($sendableProviders) > 1): ?>
+                  <label class="wa-send-provider">
+                    API
+                    <select name="send_provider" data-wa-send-provider>
+                      <?php foreach ($sendableProviders as $sendableProvider => $sendableProviderLabel): ?>
+                        <option value="<?= htmlspecialchars((string) $sendableProvider) ?>" <?= (string) $sendableProvider === $sendProvider ? 'selected' : '' ?>>
+                          <?= htmlspecialchars(whatsapp_page_provider_label((string) $sendableProvider)) ?>
+                        </option>
+                      <?php endforeach; ?>
+                    </select>
+                  </label>
+                <?php endif; ?>
                 <label>
                   Template
                   <select name="template_id" required <?= $availableTemplates === [] ? 'disabled' : '' ?>>
@@ -742,7 +770,7 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
                       <?php if (is_array($template)): ?>
                         <?php
                           $templateName = (string) ($template['name'] ?? $template['id'] ?? '');
-                          $templateValue = $provider === 'meta_cloud'
+                          $templateValue = $sendProvider === 'meta_cloud'
                               ? $templateName
                               : (string) ($template['id'] ?? $template['name'] ?? '');
                           $templateLanguage = (string) ($template['language'] ?? $template['metaLanguage'] ?? 'pt_BR');
@@ -769,12 +797,26 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
               <button type="submit" title="Enviar template" <?= $availableTemplates === [] ? 'disabled' : '' ?>>Enviar</button>
             </form>
           <?php else: ?>
-            <form class="wa-composer" method="post" action="send-chat-message.php">
-              <button type="button" title="Adicionar">+</button>
+            <form class="wa-composer <?= count($sendableProviders) > 1 ? 'wa-composer-with-provider' : '' ?>" method="post" action="send-chat-message.php">
               <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
               <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
               <input type="hidden" name="provider_filter" value="<?= htmlspecialchars($providerFilter) ?>" />
               <input type="hidden" name="message_mode" value="text" />
+              <?php if (count($sendableProviders) > 1): ?>
+                <label class="wa-send-provider">
+                  API
+                  <select name="send_provider" data-wa-send-provider>
+                    <?php foreach ($sendableProviders as $sendableProvider => $sendableProviderLabel): ?>
+                      <option value="<?= htmlspecialchars((string) $sendableProvider) ?>" <?= (string) $sendableProvider === $sendProvider ? 'selected' : '' ?>>
+                        <?= htmlspecialchars(whatsapp_page_provider_label((string) $sendableProvider)) ?>
+                      </option>
+                    <?php endforeach; ?>
+                  </select>
+                </label>
+              <?php else: ?>
+                <input type="hidden" name="send_provider" value="<?= htmlspecialchars($sendProvider) ?>" />
+              <?php endif; ?>
+              <button type="button" title="Adicionar">+</button>
               <textarea name="message" rows="1" maxlength="2000" placeholder="Digite uma mensagem" required></textarea>
               <button type="submit" title="Enviar mensagem">Enviar</button>
             </form>
@@ -791,7 +833,7 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
         <?php else: ?>
           <?php $activeLeadTags = crm_decode_lead_tags($activeLead); ?>
           <?php $activeLeadAnswers = crm_decode_lead_form_answers($activeLead); ?>
-          <?php $activeLeadReturnUrl = 'whatsapp.php?provider=' . rawurlencode($providerFilter) . '&lead=' . rawurlencode((string) ($activeLead['id'] ?? '')); ?>
+          <?php $activeLeadReturnUrl = 'whatsapp.php?provider=' . rawurlencode($providerFilter) . '&lead=' . rawurlencode((string) ($activeLead['id'] ?? '')) . $sendProviderLinkParam; ?>
           <section class="wa-lead-profile">
             <span class="wa-avatar large"><?= htmlspecialchars(strtoupper(substr(trim((string) ($activeLead['name'] ?? 'C')) ?: 'C', 0, 1))) ?></span>
             <div>
@@ -980,6 +1022,15 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
           });
         });
       }
+
+      document.querySelectorAll("[data-wa-send-provider]").forEach((select) => {
+        select.addEventListener("change", () => {
+          const url = new URL(window.location.href);
+
+          url.searchParams.set("send_provider", select.value);
+          window.location.href = url.toString();
+        });
+      });
 
       document.querySelectorAll(".wa-composer").forEach((form) => {
         form.addEventListener("submit", () => {

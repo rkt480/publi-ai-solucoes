@@ -105,6 +105,7 @@ foreach ($incomingMessages as $incoming) {
     $whatsapp = (string) ($incoming['number'] ?? '');
     $message = trim((string) ($incoming['text'] ?? ''));
     $name = trim((string) ($incoming['name'] ?? ''));
+    $ownNumber = crm_whatsapp_number();
 
     if ($whatsapp === '') {
         pilot_status_log('Número do contato não encontrado.', [
@@ -115,6 +116,21 @@ foreach ($incomingMessages as $incoming) {
         $results[] = [
             'ok' => false,
             'error' => 'Número do contato não encontrado no payload.',
+        ];
+        continue;
+    }
+
+    if ($ownNumber !== '' && crm_normalize_whatsapp_number($whatsapp) === $ownNumber) {
+        pilot_status_log('Mensagem Pilot Status ignorada por ser do próprio número conectado.', [
+            'incoming' => $incoming,
+            'own_number' => $ownNumber,
+        ]);
+
+        $results[] = [
+            'ok' => true,
+            'skipped' => true,
+            'reason' => 'Mensagem do próprio número conectado ignorada.',
+            'message_id' => (string) ($incoming['id'] ?? ''),
         ];
         continue;
     }
@@ -134,6 +150,7 @@ foreach ($incomingMessages as $incoming) {
         'utm_source' => 'pilot_status',
         'utm_medium' => 'whatsapp',
         'utm_campaign' => 'mensagem_recebida',
+        'utm_content' => (string) ($incoming['to'] ?? ''),
         'landing_path' => 'crm/api/pilot-status-webhook.php',
     ];
 

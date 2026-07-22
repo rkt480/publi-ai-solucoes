@@ -612,6 +612,7 @@ function pilot_status_lead_has_message_reference(array $lead, array $incoming): 
 function pilot_status_sync_recent_inbound_messages(string $number = '', int $hours = 48): array
 {
     $normalizedNumber = crm_normalize_whatsapp_number($number);
+    $ownNumber = crm_whatsapp_number();
     $startDate = new DateTimeImmutable('-' . max(1, $hours) . ' hours');
     $historyResult = pilot_status_message_history($startDate, null, 100);
     $unreadResult = pilot_status_unread_messages(100);
@@ -675,8 +676,13 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
     $items = array_values($itemsByKey);
     $synced = 0;
     $skipped = 0;
+    $matchedLeadIds = [];
+    $matchedNumbers = [];
+    $syncedLeadIds = [];
+    $syncedNumbers = [];
     $skipReasons = [
         'invalid' => 0,
+        'own_number' => 0,
         'other_number' => 0,
         'duplicate' => 0,
     ];
@@ -691,6 +697,12 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
         if ($incoming === []) {
             $skipped++;
             $skipReasons['invalid']++;
+            continue;
+        }
+
+        if ($ownNumber !== '' && (string) $incoming['number'] === $ownNumber) {
+            $skipped++;
+            $skipReasons['own_number']++;
             continue;
         }
 
@@ -715,6 +727,13 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
         ];
         $leadResult = crm_create_lead_once($leadPayload);
         $lead = $leadResult['lead'];
+        $leadId = (string) ($lead['id'] ?? '');
+
+        if ($leadId !== '') {
+            $matchedLeadIds[$leadId] = true;
+        }
+
+        $matchedNumbers[(string) $incoming['number']] = true;
 
         if (pilot_status_lead_has_message_reference($lead, $incoming)) {
             $skipped++;
@@ -735,13 +754,26 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
             );
         }
 
+        if ($leadId !== '') {
+            $syncedLeadIds[$leadId] = true;
+        }
+
+        $syncedNumbers[(string) $incoming['number']] = true;
         $synced++;
     }
+
+    $matchedLeadIds = array_keys($matchedLeadIds);
+    $matchedNumbers = array_keys($matchedNumbers);
+    $syncedLeadIds = array_keys($syncedLeadIds);
+    $syncedNumbers = array_keys($syncedNumbers);
+    $firstLeadId = (string) ($syncedLeadIds[0] ?? $matchedLeadIds[0] ?? '');
 
     pilot_status_log('Histórico da Pilot Status sincronizado.', [
         'number' => $normalizedNumber,
         'synced' => $synced,
         'skipped' => $skipped,
+        'synced_numbers' => $syncedNumbers,
+        'matched_numbers' => $matchedNumbers,
         'skip_reasons' => $skipReasons,
         'total' => count($items),
         'hours' => max(1, $hours),
@@ -751,6 +783,11 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
         'ok' => true,
         'synced' => $synced,
         'skipped' => $skipped,
+        'synced_lead_ids' => $syncedLeadIds,
+        'synced_numbers' => $syncedNumbers,
+        'matched_lead_ids' => $matchedLeadIds,
+        'matched_numbers' => $matchedNumbers,
+        'first_synced_lead_id' => $firstLeadId,
         'skip_reasons' => $skipReasons,
         'total' => count($items),
         'hours' => max(1, $hours),

@@ -476,6 +476,21 @@ function whatsapp_page_template_variables_default(array $lead, array $template =
     return json_encode($variables, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) ?: '{}';
 }
 
+if ($pilotSyncRequested && $pilotStatusConfigured) {
+    $pilotSyncResult = pilot_status_sync_recent_inbound_messages('', 168);
+
+    if (($pilotSyncResult['ok'] ?? false) === true) {
+        $leads = crm_read_leads();
+        $syncedLeadId = (string) ($pilotSyncResult['first_synced_lead_id'] ?? '');
+
+        if ($syncedLeadId !== '') {
+            $requestedLeadId = $syncedLeadId;
+            $providerFilter = 'all';
+            $sendProviderParam = 'pilot_status';
+        }
+    }
+}
+
 $conversations = [];
 $conversationGroups = [];
 $providerCounts = [
@@ -601,8 +616,8 @@ if ($sendProvider !== $activeProvider) {
     $threadProviderSummary .= ' / envio ' . whatsapp_page_provider_label($sendProvider);
 }
 
-if (is_array($activeLead) && $sendProvider === 'pilot_status' && $activeNumber !== '') {
-    $pilotSyncResult = pilot_status_sync_recent_inbound_messages($activeNumber, $pilotSyncRequested ? 168 : 48);
+if (!$pilotSyncRequested && is_array($activeLead) && $sendProvider === 'pilot_status' && $activeNumber !== '' && $activeNumber !== crm_whatsapp_number()) {
+    $pilotSyncResult = pilot_status_sync_recent_inbound_messages($activeNumber, 48);
 
     if (($pilotSyncResult['ok'] ?? false) === true && (int) ($pilotSyncResult['synced'] ?? 0) > 0) {
         $refreshedLeads = crm_read_leads();
@@ -689,12 +704,18 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
           <div class="wa-toast success"><?= (int) $pilotSyncResult['synced'] ?> mensagem(ns) recebida(s) pela Pilot sincronizada(s).</div>
         <?php endif; ?>
 
-        <?php if ($pilotSyncRequested && is_array($pilotSyncResult) && ($pilotSyncResult['ok'] ?? false) === true && (int) ($pilotSyncResult['synced'] ?? 0) === 0): ?>
+        <?php if ($pilotSyncRequested && is_array($pilotSyncResult) && ($pilotSyncResult['ok'] ?? false) === true && (int) ($pilotSyncResult['synced'] ?? 0) === 0 && count((array) ($pilotSyncResult['matched_lead_ids'] ?? [])) > 0): ?>
+          <div class="wa-toast success">Pilot consultada: as mensagens desse contato já estavam no CRM.</div>
+        <?php endif; ?>
+
+        <?php if ($pilotSyncRequested && is_array($pilotSyncResult) && ($pilotSyncResult['ok'] ?? false) === true && (int) ($pilotSyncResult['synced'] ?? 0) === 0 && count((array) ($pilotSyncResult['matched_lead_ids'] ?? [])) === 0): ?>
           <?php $pilotSkipReasons = is_array($pilotSyncResult['skip_reasons'] ?? null) ? $pilotSyncResult['skip_reasons'] : []; ?>
           <div class="wa-toast">
             Pilot consultada: <?= (int) ($pilotSyncResult['total'] ?? 0) ?> mensagem(ns) no histórico das últimas <?= (int) ($pilotSyncResult['hours'] ?? 0) ?>h,
             <?= (int) ($pilotSyncResult['skipped'] ?? 0) ?> ignorada(s)
-            <?php if ((int) ($pilotSkipReasons['other_number'] ?? 0) > 0): ?>
+            <?php if ((int) ($pilotSkipReasons['own_number'] ?? 0) > 0): ?>
+              por serem do próprio número conectado.
+            <?php elseif ((int) ($pilotSkipReasons['other_number'] ?? 0) > 0): ?>
               por serem de outro número.
             <?php elseif ((int) ($pilotSkipReasons['duplicate'] ?? 0) > 0): ?>
               por já estarem no CRM.

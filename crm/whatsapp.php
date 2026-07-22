@@ -919,7 +919,14 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
               <?php else: ?>
                 <input type="hidden" name="send_provider" value="<?= htmlspecialchars($sendProvider) ?>" />
               <?php endif; ?>
-              <button type="button" title="Adicionar">+</button>
+              <div class="wa-emoji-wrap">
+                <button type="button" class="wa-emoji-toggle" title="Inserir emoji" aria-label="Inserir emoji" aria-expanded="false" data-wa-emoji-toggle>☺</button>
+                <div class="wa-emoji-picker" hidden data-wa-emoji-picker>
+                  <?php foreach (['😀', '😊', '😍', '🙏', '👍', '👏', '🚀', '✅', '🔥', '💬', '📌', '❤️'] as $emoji): ?>
+                    <button type="button" data-wa-emoji="<?= htmlspecialchars($emoji) ?>"><?= htmlspecialchars($emoji) ?></button>
+                  <?php endforeach; ?>
+                </div>
+              </div>
               <textarea name="message" rows="1" maxlength="2000" placeholder="Digite uma mensagem" required></textarea>
               <button type="submit" title="Enviar mensagem">Enviar</button>
             </form>
@@ -1143,6 +1150,22 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
       });
 
       document.querySelectorAll(".wa-composer").forEach((form) => {
+        const textarea = form.querySelector("textarea[name='message']");
+
+        if (textarea) {
+          textarea.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.isComposing) {
+              return;
+            }
+
+            event.preventDefault();
+
+            if (textarea.value.trim() !== "" && form.reportValidity()) {
+              form.requestSubmit();
+            }
+          });
+        }
+
         form.addEventListener("submit", () => {
           const button = form.querySelector("button[type='submit']");
 
@@ -1150,6 +1173,56 @@ $templateVariablesDefault = is_array($activeLead) ? whatsapp_page_template_varia
             button.disabled = true;
             button.textContent = "Enviando";
           }
+        });
+      });
+
+      document.querySelectorAll("[data-wa-emoji-toggle]").forEach((toggle) => {
+        const wrap = toggle.closest(".wa-emoji-wrap");
+        const picker = wrap ? wrap.querySelector("[data-wa-emoji-picker]") : null;
+        const form = toggle.closest("form");
+        const textarea = form ? form.querySelector("textarea[name='message']") : null;
+
+        if (!picker || !textarea) {
+          return;
+        }
+
+        toggle.addEventListener("click", (event) => {
+          event.stopPropagation();
+          const isOpen = !picker.hidden;
+
+          document.querySelectorAll("[data-wa-emoji-picker]").forEach((otherPicker) => {
+            otherPicker.hidden = true;
+          });
+          document.querySelectorAll("[data-wa-emoji-toggle]").forEach((otherToggle) => {
+            otherToggle.setAttribute("aria-expanded", "false");
+          });
+
+          picker.hidden = isOpen;
+          toggle.setAttribute("aria-expanded", String(!isOpen));
+        });
+
+        picker.querySelectorAll("[data-wa-emoji]").forEach((emojiButton) => {
+          emojiButton.addEventListener("click", (event) => {
+            event.stopPropagation();
+            const emoji = emojiButton.dataset.waEmoji || emojiButton.textContent || "";
+            const start = textarea.selectionStart || 0;
+            const end = textarea.selectionEnd || 0;
+            const before = textarea.value.slice(0, start);
+            const after = textarea.value.slice(end);
+
+            textarea.value = before + emoji + after;
+            textarea.focus();
+            textarea.selectionStart = textarea.selectionEnd = start + emoji.length;
+          });
+        });
+      });
+
+      document.addEventListener("click", () => {
+        document.querySelectorAll("[data-wa-emoji-picker]").forEach((picker) => {
+          picker.hidden = true;
+        });
+        document.querySelectorAll("[data-wa-emoji-toggle]").forEach((toggle) => {
+          toggle.setAttribute("aria-expanded", "false");
         });
       });
 

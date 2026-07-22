@@ -700,13 +700,13 @@ function pilot_status_sync_recent_inbound_messages(string $number = '', int $hou
             continue;
         }
 
-        if ($ownNumber !== '' && (string) $incoming['number'] === $ownNumber) {
+        if ($ownNumber !== '' && crm_whatsapp_numbers_match((string) $incoming['number'], $ownNumber)) {
             $skipped++;
             $skipReasons['own_number']++;
             continue;
         }
 
-        if ($normalizedNumber !== '' && (string) $incoming['number'] !== $normalizedNumber) {
+        if ($normalizedNumber !== '' && !crm_whatsapp_numbers_match((string) $incoming['number'], $normalizedNumber)) {
             $skipped++;
             $skipReasons['other_number']++;
             continue;

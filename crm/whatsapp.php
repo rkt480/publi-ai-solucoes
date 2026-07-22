@@ -625,7 +625,7 @@ if (!$pilotSyncRequested && is_array($activeLead) && $sendProvider === 'pilot_st
         $refreshedLead = null;
 
         foreach ($refreshedLeads as $lead) {
-            if (crm_normalize_lead_whatsapp((string) ($lead['whatsapp'] ?? '')) !== $activeNumber) {
+            if (!crm_whatsapp_numbers_match((string) ($lead['whatsapp'] ?? ''), $activeNumber)) {
                 continue;
             }
 

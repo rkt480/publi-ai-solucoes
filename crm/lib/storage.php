@@ -416,18 +416,51 @@ function crm_normalize_lead_whatsapp(string $phone): string
     return '55' . $digits;
 }
 
-function crm_find_lead_by_whatsapp(string $whatsapp): ?array
+function crm_whatsapp_number_variants(string $phone): array
 {
-    $normalized = crm_normalize_lead_whatsapp($whatsapp);
+    $normalized = crm_normalize_lead_whatsapp($phone);
 
     if ($normalized === '') {
+        return [];
+    }
+
+    $variants = [$normalized => true];
+
+    if (preg_match('/^55([1-9]{2})9([9][0-9]{7})$/', $normalized, $match) === 1) {
+        $variants['55' . $match[1] . $match[2]] = true;
+    }
+
+    if (preg_match('/^55([1-9]{2})([9][0-9]{7})$/', $normalized, $match) === 1) {
+        $variants['55' . $match[1] . '9' . $match[2]] = true;
+    }
+
+    return array_keys($variants);
+}
+
+function crm_whatsapp_numbers_match(string $left, string $right): bool
+{
+    $leftVariants = crm_whatsapp_number_variants($left);
+    $rightVariants = crm_whatsapp_number_variants($right);
+
+    if ($leftVariants === [] || $rightVariants === []) {
+        return false;
+    }
+
+    return array_intersect($leftVariants, $rightVariants) !== [];
+}
+
+function crm_find_lead_by_whatsapp(string $whatsapp): ?array
+{
+    $variants = crm_whatsapp_number_variants($whatsapp);
+
+    if ($variants === []) {
         return null;
     }
 
     $stmt = crm_db()->query('SELECT * FROM leads ORDER BY created_at DESC');
 
     foreach ($stmt->fetchAll() as $lead) {
-        if (crm_normalize_lead_whatsapp((string) ($lead['whatsapp'] ?? '')) === $normalized) {
+        if (array_intersect(crm_whatsapp_number_variants((string) ($lead['whatsapp'] ?? '')), $variants) !== []) {
             return $lead;
         }
     }

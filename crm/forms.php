@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/forms.php';
 
-crm_require_login();
+crm_require_admin();
 
 $error = '';
 $saved = ($_GET['saved'] ?? '') === '1';
@@ -42,17 +42,37 @@ $isNew = $currentForm === null;
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="<?= htmlspecialchars(crm_csrf_token()) ?>" />
     <title>Formulários | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260717-sidebar-axis-centered" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20261004-publiai-sync-v1sidebar-order-v1" />
   </head>
   <body>
     <div class="app-shell">
       <aside class="sidebar" aria-label="Navegação do CRM">
-        <a class="brand" href="index.php" aria-label="Início"><span class="brand-mark">P</span><span>Publi CRM</span></a>
+        <a class="brand" href="index.php" aria-label="Início"><span class="brand-mark"><img src="./assets/publiai-mark.png" alt="PUBLI AI SOLUÇÕES" /></span></a>
         <nav class="sidebar-tabs" aria-label="Atalhos do CRM">
-          <a href="whatsapp.php" title="Conversas do WhatsApp" aria-label="Conversas do WhatsApp">
+          <a class="sidebar-whatsapp" href="whatsapp.php" title="Conversas do WhatsApp" aria-label="Conversas do WhatsApp">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M7.4 14.8H6.2a4 4 0 0 1-4-4V7.2a4 4 0 0 1 4-4h7.1a4 4 0 0 1 4 4v.6" />
               <path d="M10.7 8.2h6.2a4 4 0 0 1 4 4v2.7a4 4 0 0 1-4 4h-2.5L11 21v-2.1h-.3a4 4 0 0 1-4-4v-2.7a4 4 0 0 1 4-4Z" />
+            </svg>
+          </a>
+          <a href="whatsapp-templates.php" title="Templates WhatsApp" aria-label="Templates WhatsApp">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5h14v15H5z" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
+          </a>
+          <a href="dashboard.php" title="Dashboard do gestor" aria-label="Dashboard do gestor">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 19V5" />
+              <path d="M4 19h16" />
+              <path d="M8 16V9" />
+              <path d="M12 16V7" />
+              <path d="M16 16v-5" />
+            </svg>
+          </a>
+          <a href="commercial.php" title="Área comercial" aria-label="Área comercial">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />
+              <path d="M16 11a2.7 2.7 0 1 0 0-5.4 2.7 2.7 0 0 0 0 5.4Z" />
+              <path d="M3.5 19.5v-1.2A4.5 4.5 0 0 1 8 13.8a4.5 4.5 0 0 1 4.5 4.5v1.2" />
+              <path d="M13.4 14.2c.8-.5 1.7-.8 2.6-.8a4.2 4.2 0 0 1 4.2 4.2v1.9" />
             </svg>
           </a>
         </nav>
@@ -65,7 +85,9 @@ $isNew = $currentForm === null;
             <a href="index.php">Leads</a>
             <a class="active" href="forms.php">Formulários</a>
             <a href="followups.php">Follow-up</a>
-            <a href="meta-templates.php">Modelos WhatsApp</a>
+            <a href="dashboard.php">Dashboard</a>
+            <a href="commercial.php">Comercial</a>
+            <a href="whatsapp-templates.php">Templates</a>
             <a href="settings.php">Configurações</a>
           </nav>
         </header>
@@ -122,6 +144,7 @@ $isNew = $currentForm === null;
     </div>
 
     <script id="initialFormConfig" type="application/json"><?= json_encode($currentConfig, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
-    <script src="./assets/forms.js?v=20260711-simple-score"></script>
+    <script src="./assets/forms.js?v=20261004-publiai-sync-v1simple-score"></script>
+    <script src="./assets/crm-navigation.js?v=20261004-publiai-sync-v1st-navigation-v3"></script>
   </body>
 </html>

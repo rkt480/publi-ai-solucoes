@@ -10,7 +10,9 @@ crm_require_login();
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     crm_require_valid_csrf();
 
-    crm_delete_lead((string) ($_POST['id'] ?? ''));
+    if (crm_current_user_can_manage_sales()) {
+        crm_delete_lead((string) ($_POST['id'] ?? ''));
+    }
 }
 
 header('Location: index.php');

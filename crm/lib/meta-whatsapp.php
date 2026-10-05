@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/storage.php';
 require_once __DIR__ . '/settings.php';
-require_once __DIR__ . '/lead-notification.php';
+require_once __DIR__ . '/security.php';
 
 function meta_whatsapp_settings(): array
 {
@@ -54,7 +54,7 @@ function meta_whatsapp_log(string $message, array $context = []): void
     $line = '[' . date('Y-m-d H:i:s') . '] ' . $message;
 
     if ($context !== []) {
-        $line .= ' ' . json_encode($context, JSON_UNESCAPED_UNICODE);
+        $line .= ' ' . json_encode(crm_security_redact_log_context($context), JSON_UNESCAPED_UNICODE);
     }
 
     @file_put_contents($dir . '/meta-whatsapp.log', $line . PHP_EOL, FILE_APPEND | LOCK_EX);
@@ -119,7 +119,7 @@ function meta_whatsapp_request(string $endpoint, array $payload, int $timeout = 
     return ['ok' => true, 'response' => $decoded];
 }
 
-function meta_whatsapp_get_request(string $endpoint, array $query = [], int $timeout = 20): array
+function meta_whatsapp_management_request(string $endpoint, string $method, array $payload = [], int $timeout = 30): array
 {
     $settings = meta_whatsapp_settings();
     $token = trim((string) $settings['access_token']);
@@ -130,23 +130,155 @@ function meta_whatsapp_get_request(string $endpoint, array $query = [], int $tim
 
     $url = meta_whatsapp_graph_url($endpoint);
 
-    if ($query !== []) {
-        $url .= '?' . http_build_query($query);
+    if (strtoupper($method) === 'GET' && $payload !== []) {
+        $url .= '?' . http_build_query($payload);
     }
 
     $ch = curl_init($url);
 
     if ($ch === false) {
-        return ['ok' => false, 'error' => 'Não foi possível iniciar o cURL da Meta Cloud API.'];
+        return ['ok' => false, 'error' => 'Não foi possível iniciar a requisição de gerenciamento da Meta.'];
+    }
+
+    $options = [
+        CURLOPT_CUSTOMREQUEST => strtoupper($method),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => [
+            'Accept: application/json',
+            'Authorization: Bearer ' . $token,
+            'Content-Type: application/json',
+        ],
+        CURLOPT_TIMEOUT => $timeout,
+    ];
+
+    if (strtoupper($method) !== 'GET') {
+        $options[CURLOPT_POSTFIELDS] = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    curl_setopt_array($ch, $options);
+    $body = curl_exec($ch);
+    $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlError = curl_error($ch);
+    curl_close($ch);
+
+    if ($body === false || $curlError !== '') {
+        return ['ok' => false, 'error' => $curlError ?: 'Erro desconhecido na Meta Cloud API.'];
+    }
+
+    $decoded = json_decode((string) $body, true);
+
+    if ($httpCode < 200 || $httpCode >= 300) {
+        meta_whatsapp_log('Meta Management API erro HTTP.', [
+            'endpoint' => $endpoint,
+            'method' => $method,
+            'http_code' => $httpCode,
+            'response' => $decoded,
+        ]);
+
+        return ['ok' => false, 'error' => 'Meta Cloud API HTTP ' . $httpCode . ': ' . $body, 'response' => $decoded];
+    }
+
+    return ['ok' => true, 'response' => is_array($decoded) ? $decoded : $body];
+}
+
+function meta_whatsapp_template_components(array $template): array
+{
+    $components = [];
+    $header = trim((string) ($template['header_text'] ?? ''));
+
+    if ($header !== '') {
+        $components[] = ['type' => 'HEADER', 'format' => 'TEXT', 'text' => $header];
+    }
+
+    $components[] = ['type' => 'BODY', 'text' => trim((string) ($template['body_text'] ?? ''))];
+    $footer = trim((string) ($template['footer_text'] ?? ''));
+
+    if ($footer !== '') {
+        $components[] = ['type' => 'FOOTER', 'text' => $footer];
+    }
+
+    return $components;
+}
+
+function meta_whatsapp_create_template(array $template): array
+{
+    $settings = meta_whatsapp_settings();
+    $wabaId = trim((string) $settings['business_account_id']);
+
+    if ($wabaId === '') {
+        return ['ok' => false, 'error' => 'Business Account ID (WABA ID) não configurado.'];
+    }
+
+    return meta_whatsapp_management_request($wabaId . '/message_templates', 'POST', [
+        'name' => trim((string) ($template['name'] ?? '')),
+        'language' => trim((string) ($template['language'] ?? 'pt_BR')) ?: 'pt_BR',
+        'category' => strtoupper(trim((string) ($template['category'] ?? 'UTILITY'))) ?: 'UTILITY',
+        'components' => meta_whatsapp_template_components($template),
+    ]);
+}
+
+function meta_whatsapp_update_template(string $templateId, array $template): array
+{
+    $templateId = trim($templateId);
+
+    if ($templateId === '') {
+        return ['ok' => false, 'error' => 'ID do template na Meta não configurado.'];
+    }
+
+    return meta_whatsapp_management_request($templateId, 'POST', [
+        'category' => strtoupper(trim((string) ($template['category'] ?? 'UTILITY'))) ?: 'UTILITY',
+        'components' => meta_whatsapp_template_components($template),
+    ]);
+}
+
+function meta_whatsapp_list_templates(): array
+{
+    $settings = meta_whatsapp_settings();
+    $wabaId = trim((string) $settings['business_account_id']);
+
+    if ($wabaId === '') {
+        return ['ok' => false, 'error' => 'Business Account ID (WABA ID) não configurado.'];
+    }
+
+    return meta_whatsapp_management_request($wabaId . '/message_templates', 'GET', [
+        'fields' => 'id,name,status,language,category',
+        'limit' => 100,
+    ]);
+}
+
+function meta_whatsapp_upload_media(string $filePath, string $mimeType): array
+{
+    $settings = meta_whatsapp_settings();
+    $token = trim((string) $settings['access_token']);
+    $phoneNumberId = trim((string) $settings['phone_number_id']);
+
+    if ($token === '' || $phoneNumberId === '') {
+        return ['ok' => false, 'error' => 'Meta Cloud API ainda não está configurada.'];
+    }
+
+    if (!is_file($filePath) || !is_readable($filePath)) {
+        return ['ok' => false, 'error' => 'Arquivo de mídia indisponível para envio.'];
+    }
+
+    $ch = curl_init(meta_whatsapp_graph_url($phoneNumberId . '/media'));
+
+    if ($ch === false) {
+        return ['ok' => false, 'error' => 'Não foi possível iniciar o upload na Meta Cloud API.'];
     }
 
     curl_setopt_array($ch, [
+        CURLOPT_POST => true,
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER => [
             'Accept: application/json',
             'Authorization: Bearer ' . $token,
         ],
-        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_POSTFIELDS => [
+            'messaging_product' => 'whatsapp',
+            'type' => $mimeType,
+            'file' => new CURLFile($filePath, $mimeType, basename($filePath)),
+        ],
+        CURLOPT_TIMEOUT => 60,
     ]);
 
     $body = curl_exec($ch);
@@ -155,14 +287,13 @@ function meta_whatsapp_get_request(string $endpoint, array $query = [], int $tim
     curl_close($ch);
 
     if ($body === false || $curlError !== '') {
-        return ['ok' => false, 'error' => $curlError ?: 'Erro desconhecido no cURL da Meta Cloud API.'];
+        return ['ok' => false, 'error' => $curlError ?: 'Erro desconhecido no upload da Meta Cloud API.'];
     }
 
     $decoded = json_decode((string) $body, true);
 
-    if ($httpCode < 200 || $httpCode >= 300) {
-        meta_whatsapp_log('Meta Cloud API erro HTTP.', [
-            'endpoint' => $endpoint,
+    if ($httpCode < 200 || $httpCode >= 300 || !is_array($decoded) || trim((string) ($decoded['id'] ?? '')) === '') {
+        meta_whatsapp_log('Meta Cloud API erro no upload de mídia.', [
             'http_code' => $httpCode,
             'response' => $decoded,
         ]);
@@ -171,88 +302,6 @@ function meta_whatsapp_get_request(string $endpoint, array $query = [], int $tim
     }
 
     return ['ok' => true, 'response' => $decoded];
-}
-
-function meta_whatsapp_list_phone_numbers(): array
-{
-    $settings = meta_whatsapp_settings();
-    $businessAccountId = trim((string) $settings['business_account_id']);
-
-    if ($businessAccountId === '') {
-        return ['ok' => false, 'error' => 'WhatsApp Business Account ID não configurado.'];
-    }
-
-    return meta_whatsapp_get_request($businessAccountId . '/phone_numbers', [
-        'fields' => 'id,display_phone_number,verified_name,code_verification_status,quality_rating,platform_type',
-    ], 30);
-}
-
-function meta_whatsapp_template_name(string $name): string
-{
-    $normalized = strtolower(trim($name));
-    $normalized = preg_replace('/\s+/', '_', $normalized) ?? '';
-    $normalized = preg_replace('/[^a-z0-9_]+/', '', $normalized) ?? '';
-    $normalized = preg_replace('/_+/', '_', $normalized) ?? '';
-
-    return trim($normalized, '_');
-}
-
-function meta_whatsapp_list_templates(): array
-{
-    $settings = meta_whatsapp_settings();
-    $businessAccountId = trim((string) $settings['business_account_id']);
-
-    if ($businessAccountId === '') {
-        return ['ok' => false, 'error' => 'WhatsApp Business Account ID não configurado.'];
-    }
-
-    return meta_whatsapp_get_request($businessAccountId . '/message_templates', [
-        'fields' => 'id,name,status,category,language,components,quality_score,rejected_reason',
-        'limit' => '50',
-    ], 30);
-}
-
-function meta_whatsapp_create_template(string $name, string $category, string $language, string $body): array
-{
-    $settings = meta_whatsapp_settings();
-    $businessAccountId = trim((string) $settings['business_account_id']);
-    $normalizedName = meta_whatsapp_template_name($name);
-    $normalizedCategory = strtoupper(trim($category));
-    $normalizedLanguage = trim($language);
-    $normalizedBody = trim($body);
-    $allowedCategories = ['MARKETING', 'UTILITY', 'AUTHENTICATION'];
-
-    if ($businessAccountId === '') {
-        return ['ok' => false, 'error' => 'WhatsApp Business Account ID não configurado.'];
-    }
-
-    if ($normalizedName === '' || strlen($normalizedName) > 512) {
-        return ['ok' => false, 'error' => 'Informe um nome de modelo com letras, números ou sublinhado.'];
-    }
-
-    if (!in_array($normalizedCategory, $allowedCategories, true)) {
-        return ['ok' => false, 'error' => 'Categoria de modelo inválida.'];
-    }
-
-    if (!preg_match('/^[a-z]{2}_[A-Z]{2}$/', $normalizedLanguage)) {
-        return ['ok' => false, 'error' => 'Idioma inválido. Use formatos como pt_BR, en_US ou es_ES.'];
-    }
-
-    if ($normalizedBody === '' || strlen($normalizedBody) > 1024) {
-        return ['ok' => false, 'error' => 'Informe o texto do modelo com até 1024 caracteres.'];
-    }
-
-    return meta_whatsapp_request($businessAccountId . '/message_templates', [
-        'name' => $normalizedName,
-        'category' => $normalizedCategory,
-        'language' => $normalizedLanguage,
-        'components' => [
-            [
-                'type' => 'BODY',
-                'text' => $normalizedBody,
-            ],
-        ],
-    ], 30);
 }
 
 function meta_whatsapp_send_text(string $number, string $text): array
@@ -281,93 +330,99 @@ function meta_whatsapp_send_text(string $number, string $text): array
     ]);
 }
 
-function meta_whatsapp_send_template(string $number, string $templateName, string $language = 'pt_BR', array $variables = []): array
+function meta_whatsapp_send_template(string $number, array $template, array $variables = []): array
 {
     $settings = meta_whatsapp_settings();
-    $phoneNumberId = trim((string) $settings['phone_number_id']);
     $to = crm_normalize_whatsapp_number($number);
-    $templateName = meta_whatsapp_template_name($templateName);
-    $language = trim($language) !== '' ? trim($language) : 'pt_BR';
-
-    if ($phoneNumberId === '') {
-        return ['ok' => false, 'error' => 'Phone Number ID da Meta Cloud API não configurado.'];
-    }
+    $name = trim((string) ($template['name'] ?? ''));
+    $language = trim((string) ($template['language'] ?? 'pt_BR')) ?: 'pt_BR';
 
     if ($to === '') {
         return ['ok' => false, 'error' => 'WhatsApp inválido.'];
     }
 
-    if ($templateName === '') {
-        return ['ok' => false, 'error' => 'Selecione um template.'];
+    if ($name === '') {
+        return ['ok' => false, 'error' => 'Template sem nome configurado.'];
     }
 
-    $template = [
-        'name' => $templateName,
-        'language' => [
-            'code' => $language,
-        ],
-    ];
+    $components = [];
+    $bodyVariables = [];
 
-    if ($variables !== []) {
-        $parameters = [];
-
-        foreach ($variables as $value) {
-            if (is_scalar($value)) {
-                $parameters[] = [
-                    'type' => 'text',
-                    'text' => (string) $value,
-                ];
-            }
-        }
-
-        if ($parameters !== []) {
-            $template['components'] = [[
-                'type' => 'body',
-                'parameters' => $parameters,
-            ]];
-        }
+    foreach ($variables as $value) {
+        $bodyVariables[] = ['type' => 'text', 'text' => trim((string) $value)];
     }
 
-    return meta_whatsapp_request($phoneNumberId . '/messages', [
+    if ($bodyVariables !== []) {
+        $components[] = ['type' => 'body', 'parameters' => $bodyVariables];
+    }
+
+    $payload = [
         'messaging_product' => 'whatsapp',
         'recipient_type' => 'individual',
         'to' => $to,
         'type' => 'template',
-        'template' => $template,
-    ]);
+        'template' => [
+            'name' => $name,
+            'language' => ['code' => $language],
+        ],
+    ];
+
+    if ($components !== []) {
+        $payload['template']['components'] = $components;
+    }
+
+    return meta_whatsapp_request($settings['phone_number_id'] . '/messages', $payload);
 }
 
-function meta_whatsapp_register_phone(string $pin): array
-{
+function meta_whatsapp_send_media(
+    string $number,
+    string $filePath,
+    string $mimeType,
+    string $mediaType,
+    string $caption = '',
+    string $fileName = ''
+): array {
     $settings = meta_whatsapp_settings();
-    $phoneNumberId = trim((string) $settings['phone_number_id']);
-    $normalizedPin = preg_replace('/\D+/', '', $pin) ?? '';
+    $to = crm_normalize_whatsapp_number($number);
 
-    if ($phoneNumberId === '') {
-        return ['ok' => false, 'error' => 'Phone Number ID da Meta Cloud API não configurado.'];
+    if ($to === '') {
+        return ['ok' => false, 'error' => 'WhatsApp inválido.'];
     }
 
-    if (!preg_match('/^\d{6}$/', $normalizedPin)) {
-        return ['ok' => false, 'error' => 'Informe um PIN de 6 dígitos.'];
+    if (!in_array($mediaType, ['image', 'audio', 'video', 'document'], true)) {
+        return ['ok' => false, 'error' => 'Tipo de mídia não suportado.'];
     }
 
-    return meta_whatsapp_request($phoneNumberId . '/register', [
+    $upload = meta_whatsapp_upload_media($filePath, $mimeType);
+
+    if (($upload['ok'] ?? false) !== true) {
+        return $upload;
+    }
+
+    $mediaId = trim((string) ($upload['response']['id'] ?? ''));
+    $mediaPayload = ['id' => $mediaId];
+
+    if (in_array($mediaType, ['image', 'video'], true) && trim($caption) !== '') {
+        $mediaPayload['caption'] = trim($caption);
+    }
+
+    if ($mediaType === 'document') {
+        if (trim($caption) !== '') {
+            $mediaPayload['caption'] = trim($caption);
+        }
+
+        if (trim($fileName) !== '') {
+            $mediaPayload['filename'] = trim($fileName);
+        }
+    }
+
+    return meta_whatsapp_request($settings['phone_number_id'] . '/messages', [
         'messaging_product' => 'whatsapp',
-        'pin' => $normalizedPin,
-    ], 30);
-}
-
-function meta_whatsapp_render_internal_notification(array $lead): string
-{
-    $config = [];
-    $configFile = dirname(__DIR__) . '/config.php';
-
-    if (is_file($configFile)) {
-        $loaded = require $configFile;
-        $config = is_array($loaded) ? ($loaded['btzap'] ?? []) : [];
-    }
-
-    return crm_render_lead_notification($lead, (string) ($config['internal_notification_message'] ?? ''));
+        'recipient_type' => 'individual',
+        'to' => $to,
+        'type' => $mediaType,
+        $mediaType => $mediaPayload,
+    ]);
 }
 
 function meta_whatsapp_render_custom_message(string $message, array $lead): string
@@ -379,31 +434,6 @@ function meta_whatsapp_render_custom_message(string $message, array $lead): stri
     ];
 
     return strtr($message, $replacements);
-}
-
-function meta_whatsapp_send_lead_notification(array $lead): array
-{
-    if (!meta_whatsapp_is_configured()) {
-        crm_update_whatsapp_status((string) $lead['id'], 'nao_configurado', 'Meta Cloud API ainda não configurada.');
-        return ['ok' => false, 'error' => 'Meta Cloud API ainda não configurada.'];
-    }
-
-    $number = crm_whatsapp_number();
-
-    if ($number === '') {
-        crm_update_whatsapp_status((string) $lead['id'], 'notifica_sem_numero', 'Número interno do WhatsApp não configurado.');
-        return ['ok' => false, 'error' => 'Número interno do WhatsApp não configurado.'];
-    }
-
-    $result = meta_whatsapp_send_text($number, meta_whatsapp_render_internal_notification($lead));
-
-    if (($result['ok'] ?? false) === true) {
-        crm_update_whatsapp_status((string) $lead['id'], 'notifica_enviada');
-        return $result;
-    }
-
-    crm_update_whatsapp_status((string) $lead['id'], 'notifica_falhou', (string) ($result['error'] ?? 'Falha ao enviar.'));
-    return $result;
 }
 
 function meta_whatsapp_send_followup(array $queueItem): array
@@ -447,7 +477,7 @@ function meta_whatsapp_validate_webhook_signature(string $body): bool
     $secret = trim((string) $settings['app_secret']);
 
     if ($secret === '') {
-        return true;
+        return false;
     }
 
     $received = trim((string) ($_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? ''));
@@ -459,6 +489,437 @@ function meta_whatsapp_validate_webhook_signature(string $body): bool
     $expected = 'sha256=' . hash_hmac('sha256', $body, $secret);
 
     return hash_equals($expected, $received);
+}
+
+function meta_whatsapp_message_text(array $message, bool $appOriginated = false): string
+{
+    $rawType = strtolower(trim((string) ($message['type'] ?? $message['messageType'] ?? $message['message_type'] ?? '')));
+    $type = match ($rawType) {
+        'conversation', 'extendedtextmessage', 'textmessage' => 'text',
+        'imagemessage' => 'image',
+        'videomessage' => 'video',
+        'audiomessage' => 'audio',
+        'documentmessage' => 'document',
+        'stickermessage' => 'sticker',
+        default => $rawType,
+    };
+    $text = '';
+
+    if ($type === 'text') {
+        $text = trim((string) (
+            $message['text']['body']
+            ?? $message['conversation']
+            ?? $message['extendedTextMessage']['text']
+            ?? $message['message']['text']['body']
+            ?? $message['message']['conversation']
+            ?? $message['message']['extendedTextMessage']['text']
+            ?? ''
+        ));
+    } elseif (isset($message['button']['text'])) {
+        $text = trim((string) $message['button']['text']);
+    } elseif (isset($message['interactive']['button_reply']['title'])) {
+        $text = trim((string) $message['interactive']['button_reply']['title']);
+    } elseif (isset($message['interactive']['list_reply']['title'])) {
+        $text = trim((string) $message['interactive']['list_reply']['title']);
+    } elseif (isset($message[$rawType]['caption'])) {
+        $text = trim((string) $message[$rawType]['caption']);
+    } elseif (isset($message[$type]['caption'])) {
+        $text = trim((string) $message[$type]['caption']);
+    }
+
+    if ($text !== '') {
+        return $text;
+    }
+
+    if (!$appOriginated) {
+        return '';
+    }
+
+    return match ($type) {
+        'image' => 'Imagem enviada pelo WhatsApp Business App.',
+        'audio' => 'Áudio enviado pelo WhatsApp Business App.',
+        'video' => 'Vídeo enviado pelo WhatsApp Business App.',
+        'document' => 'Documento enviado pelo WhatsApp Business App.',
+        'sticker' => 'Sticker enviado pelo WhatsApp Business App.',
+        default => '',
+    };
+}
+
+/**
+ * Normalizes the WhatsApp reply context carried by an incoming message.
+ * WhatsApp normally sends only the ID of the quoted message, while some
+ * providers also include a copy of its text or media type.
+ *
+ * @return array<string, string>
+ */
+function meta_whatsapp_normalize_reply_context(mixed $context): array
+{
+    if (is_string($context)) {
+        $decoded = json_decode(trim($context), true);
+        $context = is_array($decoded) ? $decoded : null;
+    }
+
+    if (!is_array($context)) {
+        return [];
+    }
+
+    $quotedMessage = [];
+    $quotedText = '';
+
+    foreach (['quotedMessage', 'quoted_message', 'quotedMsg', 'quoted_msg', 'quotedMessageInfo', 'quoted_message_info', 'quoted', 'replyToMessage', 'reply_to_message', 'message'] as $key) {
+        $candidate = $context[$key] ?? null;
+
+        if (is_string($candidate)) {
+            $decoded = json_decode(trim($candidate), true);
+            $candidate = is_array($decoded) ? $decoded : $candidate;
+        }
+
+        if (is_array($candidate)) {
+            $quotedMessage = $candidate;
+            break;
+        }
+
+        if (is_scalar($candidate) && trim((string) $candidate) !== '') {
+            $quotedText = trim((string) $candidate);
+            break;
+        }
+    }
+
+    $id = '';
+
+    foreach (['quotedMessageId', 'quoted_message_id', 'quotedMsgId', 'quoted_msg_id', 'quotedId', 'quoted_id', 'replyToMessageId', 'reply_to_message_id', 'replyToId', 'reply_to_id', 'stanzaId', 'stanza_id', 'stanzaID', 'messageId', 'message_id', 'id'] as $key) {
+        if (is_scalar($context[$key] ?? null) && trim((string) $context[$key]) !== '') {
+            $id = trim((string) $context[$key]);
+            break;
+        }
+    }
+
+    if ($id === '' && $quotedMessage !== []) {
+        foreach (['id', 'messageId', 'message_id', 'stanzaId', 'stanza_id'] as $key) {
+            if (is_scalar($quotedMessage[$key] ?? null) && trim((string) $quotedMessage[$key]) !== '') {
+                $id = trim((string) $quotedMessage[$key]);
+                break;
+            }
+        }
+
+        if ($id === '' && is_array($quotedMessage['key'] ?? null)) {
+            foreach (['id', 'messageId', 'message_id'] as $key) {
+                if (is_scalar($quotedMessage['key'][$key] ?? null) && trim((string) $quotedMessage['key'][$key]) !== '') {
+                    $id = trim((string) $quotedMessage['key'][$key]);
+                    break;
+                }
+            }
+        }
+    }
+
+    $type = strtolower(trim((string) (
+        $quotedMessage['type']
+        ?? $quotedMessage['messageType']
+        ?? $quotedMessage['message_type']
+        ?? $context['quotedMessageType']
+        ?? $context['quoted_message_type']
+        ?? $context['type']
+        ?? $context['messageType']
+        ?? ''
+    )));
+
+    $type = match ($type) {
+        'conversation', 'extendedtextmessage', 'textmessage' => 'text',
+        'imagemessage' => 'image',
+        'videomessage' => 'video',
+        'audiomessage' => 'audio',
+        'documentmessage' => 'document',
+        'stickermessage' => 'sticker',
+        default => $type,
+    };
+
+    if ($type === '' && $quotedMessage !== []) {
+        foreach ([
+            'image' => ['image', 'imageMessage'],
+            'video' => ['video', 'videoMessage'],
+            'audio' => ['audio', 'audioMessage'],
+            'document' => ['document', 'documentMessage'],
+            'sticker' => ['sticker', 'stickerMessage'],
+            'text' => ['text', 'conversation'],
+        ] as $mediaType => $keys) {
+            foreach ($keys as $key) {
+                if (array_key_exists($key, $quotedMessage)) {
+                    $type = $mediaType;
+                    break 2;
+                }
+            }
+        }
+    }
+
+    if ($type === '' && $quotedText !== '') {
+        $type = 'text';
+    }
+
+    $text = $quotedText;
+
+    foreach ($text === '' ? [
+        ['text', 'body'],
+        ['conversation'],
+        ['body'],
+        ['caption'],
+        ['content', 'text'],
+        ['content', 'body'],
+    ] : [] as $path) {
+        $value = $quotedMessage !== [] ? $quotedMessage : $context;
+
+        foreach ($path as $segment) {
+            if (!is_array($value) || !array_key_exists($segment, $value)) {
+                $value = null;
+                break;
+            }
+
+            $value = $value[$segment];
+        }
+
+        if (is_scalar($value) && trim((string) $value) !== '') {
+            $text = trim((string) $value);
+            break;
+        }
+    }
+
+    if ($text === '' && $quotedMessage !== []) {
+        $text = meta_whatsapp_message_text($quotedMessage);
+    }
+
+    $quotedContainer = $quotedMessage !== [] ? $quotedMessage : $context;
+    $quotedMedia = $type !== '' && is_array($quotedContainer[$type] ?? null)
+        ? $quotedContainer[$type]
+        : ($type !== '' && is_array($quotedContainer[$type . 'Message'] ?? null) ? $quotedContainer[$type . 'Message'] : []);
+
+    if ($text === '' && $quotedMedia !== []) {
+        $text = trim((string) ($quotedMedia['caption'] ?? $quotedMedia['body'] ?? ''));
+    }
+
+    $mediaUrl = '';
+
+    foreach (['url', 'link', 'mediaUrl', 'media_url'] as $key) {
+        if (is_scalar($quotedContainer[$key] ?? null) && trim((string) $quotedContainer[$key]) !== '') {
+            $mediaUrl = trim((string) $quotedContainer[$key]);
+            break;
+        }
+    }
+
+    if ($mediaUrl === '' && $quotedMedia !== []) {
+        foreach (['url', 'link', 'mediaUrl', 'media_url'] as $key) {
+            if (is_scalar($quotedMedia[$key] ?? null) && trim((string) $quotedMedia[$key]) !== '') {
+                $mediaUrl = trim((string) $quotedMedia[$key]);
+                break;
+            }
+        }
+    }
+
+    $result = [];
+
+    if ($id !== '') {
+        $result['id'] = $id;
+    }
+
+    if ($text !== '') {
+        $result['text'] = $text;
+    }
+
+    if ($type !== '') {
+        $result['type'] = $type;
+    }
+
+    if ($mediaUrl !== '') {
+        $result['url'] = $mediaUrl;
+    }
+
+    return $result;
+}
+
+function meta_whatsapp_extract_reply_context(array $message): array
+{
+    $find = static function (mixed $value, int $depth = 0) use (&$find): array {
+        if ($depth > 7 || !is_array($value)) {
+            return [];
+        }
+
+        foreach (['context', 'contextInfo', 'context_info', 'messageContextInfo', 'message_context_info', 'quotedMessage', 'quoted_message', 'quotedMsg', 'quoted_msg', 'quotedMessageInfo', 'quoted_message_info', 'quoted', 'replyTo', 'reply_to', 'replyToMessage', 'reply_to_message'] as $key) {
+            $candidate = $value[$key] ?? null;
+
+            if (!is_array($candidate) && !is_string($candidate)) {
+                continue;
+            }
+
+            $context = meta_whatsapp_normalize_reply_context($candidate);
+
+            if ($context !== []) {
+                return $context;
+            }
+        }
+
+        foreach (['quotedMessageId', 'quoted_message_id', 'quotedMsgId', 'quoted_msg_id', 'quotedId', 'quoted_id', 'replyToMessageId', 'reply_to_message_id', 'replyToId', 'reply_to_id', 'stanzaId', 'stanza_id', 'stanzaID'] as $key) {
+            if (is_scalar($value[$key] ?? null) && trim((string) $value[$key]) !== '') {
+                $context = meta_whatsapp_normalize_reply_context($value);
+
+                if ($context !== []) {
+                    return $context;
+                }
+            }
+        }
+
+        foreach ($value as $child) {
+            if (!is_array($child)) {
+                continue;
+            }
+
+            $context = $find($child, $depth + 1);
+
+            if ($context !== []) {
+                return $context;
+            }
+        }
+
+        return [];
+    };
+
+    return $find($message);
+}
+
+/**
+ * Extracts the messages mirrored by WhatsApp Coexistence when the business
+ * sends them from the WhatsApp Business App. These arrive in a different
+ * webhook field from customer messages, with `from` set to the business
+ * number and `to` set to the customer number.
+ *
+ * @return list<array<string, mixed>>
+ */
+function meta_whatsapp_extract_coexistence_outgoing_messages(array $payload): array
+{
+    $messages = [];
+
+    foreach (($payload['entry'] ?? []) as $entry) {
+        if (!is_array($entry)) {
+            continue;
+        }
+
+        foreach (($entry['changes'] ?? []) as $change) {
+            if (!is_array($change)) {
+                continue;
+            }
+
+            $field = strtolower(trim((string) ($change['field'] ?? '')));
+            $value = $change['value'] ?? [];
+
+            if (!is_array($value) || !in_array($field, ['smb_message_echoes', 'history', 'messages'], true)) {
+                continue;
+            }
+
+            $metadata = is_array($value['metadata'] ?? null) ? $value['metadata'] : [];
+            $businessNumber = crm_normalize_whatsapp_number((string) ($metadata['display_phone_number'] ?? ''));
+
+            if ($field === 'history' && $businessNumber === '') {
+                continue;
+            }
+
+            $contacts = [];
+
+            foreach (($value['contacts'] ?? []) as $contact) {
+                if (!is_array($contact)) {
+                    continue;
+                }
+
+                $contactNumber = crm_normalize_whatsapp_number((string) ($contact['wa_id'] ?? $contact['phone_number'] ?? ''));
+
+                if ($contactNumber !== '') {
+                    $contacts[$contactNumber] = trim((string) ($contact['profile']['name'] ?? $contact['name'] ?? ''));
+                }
+            }
+
+            $candidates = [];
+
+            if ($field === 'smb_message_echoes' || $field === 'messages') {
+                $candidates = is_array($value['message_echoes'] ?? null)
+                    ? $value['message_echoes']
+                    : (is_array($value['messages'] ?? null) ? $value['messages'] : []);
+            } else {
+                foreach (($value['history'] ?? []) as $historyChunk) {
+                    if (!is_array($historyChunk)) {
+                        continue;
+                    }
+
+                    foreach (($historyChunk['threads'] ?? []) as $thread) {
+                        if (!is_array($thread)) {
+                            continue;
+                        }
+
+                        $threadNumber = crm_normalize_whatsapp_number((string) ($thread['id'] ?? ''));
+
+                        foreach (($thread['messages'] ?? []) as $historyMessage) {
+                            if (is_array($historyMessage)) {
+                                $historyMessage['_thread_number'] = $threadNumber;
+                                $candidates[] = $historyMessage;
+                            }
+                        }
+                    }
+                }
+            }
+
+            foreach ($candidates as $message) {
+                if (!is_array($message)) {
+                    continue;
+                }
+
+                $from = crm_normalize_whatsapp_number((string) ($message['from'] ?? ''));
+                $number = crm_normalize_whatsapp_number((string) ($message['to'] ?? $message['recipient_id'] ?? $message['_thread_number'] ?? ''));
+
+                if ($number === '' || $number === $businessNumber || ($businessNumber !== '' && $from !== '' && $from !== $businessNumber)) {
+                    continue;
+                }
+
+                $text = meta_whatsapp_message_text($message, true);
+
+                if ($text === '') {
+                    continue;
+                }
+
+                $messageId = '';
+
+                foreach (['id', 'messageId', 'message_id'] as $key) {
+                    if (is_scalar($message[$key] ?? null) && trim((string) $message[$key]) !== '') {
+                        $messageId = trim((string) $message[$key]);
+                        break;
+                    }
+                }
+
+                if ($messageId === '' && is_array($message['key'] ?? null)) {
+                    $messageId = trim((string) ($message['key']['id'] ?? ''));
+                }
+
+                $messageType = strtolower(trim((string) ($message['type'] ?? $message['messageType'] ?? $message['message_type'] ?? '')));
+                $messageType = match ($messageType) {
+                    'conversation', 'extendedtextmessage', 'textmessage' => 'text',
+                    'imagemessage' => 'image',
+                    'videomessage' => 'video',
+                    'audiomessage' => 'audio',
+                    'documentmessage' => 'document',
+                    'stickermessage' => 'sticker',
+                    default => $messageType,
+                };
+
+                $messages[] = [
+                    'id' => $messageId,
+                    'number' => $number,
+                    'name' => (string) ($contacts[$number] ?? ''),
+                    'text' => $text,
+                    'type' => $messageType,
+                    'timestamp' => trim((string) ($message['timestamp'] ?? '')),
+                    'reply_context' => meta_whatsapp_extract_reply_context($message),
+                    'source' => 'whatsapp_business_app',
+                    'historical' => $field === 'history',
+                ];
+            }
+        }
+    }
+
+    return $messages;
 }
 
 function meta_whatsapp_extract_incoming_messages(array $payload): array
@@ -491,7 +952,16 @@ function meta_whatsapp_extract_incoming_messages(array $payload): array
                 $waId = crm_normalize_whatsapp_number((string) ($contact['wa_id'] ?? ''));
 
                 if ($waId !== '') {
-                    $contacts[$waId] = trim((string) ($contact['profile']['name'] ?? ''));
+                    $profilePictureUrl = (string) (
+                        $contact['profile']['profile_picture_url']
+                        ?? $contact['profile']['profilePictureUrl']
+                        ?? $contact['profile']['picture']['url']
+                        ?? ''
+                    );
+                    $contacts[$waId] = [
+                        'name' => trim((string) ($contact['profile']['name'] ?? '')),
+                        'profile_picture_url' => crm_normalize_profile_picture_url($profilePictureUrl),
+                    ];
                 }
             }
 
@@ -506,25 +976,18 @@ function meta_whatsapp_extract_incoming_messages(array $payload): array
                     continue;
                 }
 
-                $text = '';
-
-                if (($message['type'] ?? '') === 'text') {
-                    $text = trim((string) ($message['text']['body'] ?? ''));
-                } elseif (isset($message['button']['text'])) {
-                    $text = trim((string) $message['button']['text']);
-                } elseif (isset($message['interactive']['button_reply']['title'])) {
-                    $text = trim((string) $message['interactive']['button_reply']['title']);
-                } elseif (isset($message['interactive']['list_reply']['title'])) {
-                    $text = trim((string) $message['interactive']['list_reply']['title']);
-                }
+                $text = meta_whatsapp_message_text($message);
 
                 $messages[] = [
                     'id' => (string) ($message['id'] ?? ''),
                     'number' => $number,
-                    'name' => $contacts[$number] ?? '',
+                    'name' => (string) ($contacts[$number]['name'] ?? ''),
+                    'profile_picture_url' => (string) ($contacts[$number]['profile_picture_url'] ?? ''),
                     'text' => $text,
                     'type' => (string) ($message['type'] ?? ''),
                     'timestamp' => (string) ($message['timestamp'] ?? ''),
+                    'reply_context' => meta_whatsapp_extract_reply_context($message),
+                    'attribution' => crm_extract_marketing_attribution($message),
                 ];
             }
         }

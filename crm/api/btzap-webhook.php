@@ -126,7 +126,7 @@ if (($leadResult['created'] ?? false) === true) {
     }
 
     try {
-        $whatsappResult = crm_whatsapp_send_lead_notification($lead);
+    $whatsappResult = crm_whatsapp_send_lead_notification($lead);
     } catch (Throwable $error) {
         crm_update_whatsapp_status((string) $lead['id'], 'falhou', 'Erro ao enviar WhatsApp: ' . $error->getMessage());
         error_log('Erro notificação WhatsApp webhook Lead ' . (string) $lead['id'] . ': ' . $error->getMessage());

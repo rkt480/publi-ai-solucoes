@@ -7,11 +7,14 @@ require_once __DIR__ . '/lib/auth.php';
 crm_send_security_headers();
 
 if (crm_is_logged_in()) {
+    crm_require_login();
     header('Location: index.php');
     exit;
 }
 
-$error = '';
+$error = ($_GET['blocked'] ?? '') === '1'
+    ? 'Seu acesso está fora do horário permitido. Tente novamente no próximo dia pela manhã.'
+    : '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $user = trim((string) ($_POST['user'] ?? ''));
@@ -26,8 +29,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Location: index.php');
         exit;
     } else {
-        crm_record_login_failure($user);
-        $error = 'Usuário ou senha inválidos.';
+        $blockedMessage = crm_login_blocked_message();
+
+        if ($blockedMessage !== '') {
+            $error = $blockedMessage;
+        } else {
+            crm_record_login_failure($user);
+            $error = 'Usuário ou senha inválidos.';
+        }
     }
 }
 ?>
@@ -36,14 +45,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Login | CRM Publi AI Soluções</title>
-    <link rel="stylesheet" href="./assets/crm.css" />
+    <meta name="theme-color" content="#0b1018" />
+    <meta name="apple-mobile-web-app-title" content="CRM Publi AI Soluções" />
+    <title>CRM Publi AI Soluções</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20261004-publiai-sync-v1sapp-v3" />
   </head>
   <body class="auth-page">
     <main class="auth-card">
-      <p class="eyebrow">Painel privado</p>
-      <h1>CRM de leads</h1>
-      <p>Acesse os contatos recebidos pela landing page.</p>
+      <div class="auth-brand">
+        <img src="./assets/publiai-horizontal.png" alt="PUBLI AI SOLUÇÕES" />
+      </div>
+      <p class="auth-description">Acesse sua conta para visualizar e gerenciar os contatos recebidos</p>
 
       <?php if ($error !== ''): ?>
         <div class="alert"><?= htmlspecialchars($error) ?></div>
@@ -52,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <form method="post">
         <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
         <label>
-          Usuário
+          Usuário ou e-mail
           <input type="text" name="user" autocomplete="username" required />
         </label>
         <label>
@@ -61,6 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </label>
         <button type="submit">Entrar no painel</button>
       </form>
+      <a class="auth-link" href="./forgot-password.php">Esqueci minha senha</a>
     </main>
   </body>
 </html>

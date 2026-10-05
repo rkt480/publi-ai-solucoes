@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/google-calendar.php';
 
-crm_require_login();
+crm_require_admin();
 crm_start_session();
 
 $expectedState = (string) ($_SESSION['google_calendar_oauth_state'] ?? '');

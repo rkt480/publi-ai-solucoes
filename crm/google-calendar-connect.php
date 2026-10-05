@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/google-calendar.php';
 
-crm_require_login();
+crm_require_admin();
 
 if (!crm_google_calendar_is_configured()) {
     header('Location: settings.php?google_error=missing_config');

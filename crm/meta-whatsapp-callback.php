@@ -33,8 +33,8 @@ if ($received !== []) {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="robots" content="noindex,nofollow" />
-    <title>Cadastro WhatsApp | Publi CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20260707-whatsapp-test" />
+    <title>Cadastro WhatsApp | Publi AI Soluções</title>
+    <link rel="stylesheet" href="./assets/crm.css?v=20261004-publiai-sync-v1sapp-v3" />
   </head>
   <body>
     <main class="workspace" style="min-height: 100vh; padding: 32px;">
@@ -48,7 +48,7 @@ if ($received !== []) {
           </div>
         <?php else: ?>
           <div class="alert success">
-            Cadastro retornou para o Publi CRM. Os dados também foram registrados no log da Meta WhatsApp.
+            Cadastro retornou para o Publi AI Soluções. Os dados também foram registrados no log da Meta WhatsApp.
           </div>
 
           <div class="settings-grid">

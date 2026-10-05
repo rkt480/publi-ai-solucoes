@@ -31,4 +31,4 @@ crm/config*.php
 !crm/config.example.php
 crm/data/*
 !crm/data/.htaccess
-
+!crm/data/settings.example.json

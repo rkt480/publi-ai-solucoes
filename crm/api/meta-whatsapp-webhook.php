@@ -7,8 +7,18 @@ require_once dirname(__DIR__) . '/lib/meta-whatsapp.php';
 require_once dirname(__DIR__) . '/lib/whatsapp.php';
 require_once dirname(__DIR__) . '/lib/email.php';
 require_once dirname(__DIR__) . '/lib/meta-capi.php';
+require_once dirname(__DIR__) . '/lib/security.php';
 
-header('X-Content-Type-Options: nosniff');
+crm_send_security_headers();
+
+if (crm_throttle_is_limited('meta-webhook', 'endpoint', 300, 60)) {
+    http_response_code(429);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'error' => 'Muitas requisições.']);
+    exit;
+}
+
+crm_throttle_record('meta-webhook', 'endpoint', 60);
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if (meta_whatsapp_validate_webhook_challenge()) {
@@ -30,7 +40,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+$contentLength = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+
+if ($contentLength > 8 * 1024 * 1024) {
+    http_response_code(413);
+    echo json_encode(['ok' => false, 'error' => 'A requisição excede o tamanho permitido.']);
+    exit;
+}
+
 $body = file_get_contents('php://input') ?: '';
+
+if (strlen($body) > 8 * 1024 * 1024) {
+    http_response_code(413);
+    echo json_encode(['ok' => false, 'error' => 'A requisição excede o tamanho permitido.']);
+    exit;
+}
 
 if (!meta_whatsapp_validate_webhook_signature($body)) {
     http_response_code(401);
@@ -47,6 +71,7 @@ if (!is_array($payload)) {
 }
 
 $incomingMessages = meta_whatsapp_extract_incoming_messages($payload);
+$coexistenceMessages = meta_whatsapp_extract_coexistence_outgoing_messages($payload);
 $statuses = meta_whatsapp_extract_statuses($payload);
 
 if ($statuses !== []) {
@@ -61,7 +86,7 @@ if ($statuses !== []) {
     }
 }
 
-if ($incomingMessages === []) {
+if ($incomingMessages === [] && $coexistenceMessages === []) {
     echo json_encode([
         'ok' => true,
         'skipped' => true,
@@ -77,6 +102,8 @@ foreach ($incomingMessages as $incoming) {
     $whatsapp = (string) ($incoming['number'] ?? '');
     $message = trim((string) ($incoming['text'] ?? ''));
     $name = trim((string) ($incoming['name'] ?? ''));
+    $replyContext = is_array($incoming['reply_context'] ?? null) ? $incoming['reply_context'] : [];
+    $profilePictureUrl = crm_normalize_profile_picture_url((string) ($incoming['profile_picture_url'] ?? ''));
 
     if ($whatsapp === '') {
         continue;
@@ -86,28 +113,58 @@ foreach ($incomingMessages as $incoming) {
         $name = 'Contato WhatsApp ' . substr($whatsapp, -4);
     }
 
+    $attribution = is_array($incoming['attribution'] ?? null)
+        ? $incoming['attribution']
+        : crm_attribution_empty();
+
     $leadPayload = [
         'name' => $name,
         'whatsapp' => $whatsapp,
+        'profile_picture_url' => $profilePictureUrl,
         'company' => 'Não informado',
         'segment' => 'WhatsApp',
         'advertises' => 'whatsapp',
         'message' => $message !== '' ? $message : 'Mensagem recebida pela Meta Cloud API.',
         'page' => 'Meta WhatsApp Cloud API',
-        'utm_source' => 'meta_whatsapp_cloud',
-        'utm_medium' => 'whatsapp',
-        'utm_campaign' => meta_whatsapp_settings()['coex_enabled'] ? 'coex_mensagem_recebida' : 'mensagem_recebida',
+        'utm_source' => (string) ($attribution['utm_source'] ?? '') ?: 'meta_whatsapp_cloud',
+        'utm_medium' => (string) ($attribution['utm_medium'] ?? '') ?: 'whatsapp',
+        'utm_campaign' => (string) ($attribution['utm_campaign'] ?? '') ?: (meta_whatsapp_settings()['coex_enabled'] ? 'coex_mensagem_recebida' : 'mensagem_recebida'),
+        'utm_content' => (string) ($attribution['utm_content'] ?? ''),
+        'utm_term' => (string) ($attribution['utm_term'] ?? ''),
+        'referrer' => (string) ($attribution['referrer'] ?? ''),
         'landing_path' => 'crm/api/meta-whatsapp-webhook.php',
     ];
 
     try {
         $leadResult = crm_create_lead_once($leadPayload);
         $lead = $leadResult['lead'];
+        $followupAutomation = ($leadResult['created'] ?? false) === false
+            ? crm_stop_followup_after_incoming_reply((string) $lead['id'])
+            : ['stopped' => false, 'cancelled' => 0];
+
+        if ($profilePictureUrl !== '' && $profilePictureUrl !== (string) ($lead['profile_picture_url'] ?? '')) {
+            crm_update_lead_profile_picture((string) $lead['id'], $profilePictureUrl);
+        }
 
         if (($leadResult['created'] ?? false) === false && $message !== '') {
+            $incomingNote = 'Mensagem recebida pela Meta Cloud API em ' . date('d/m/Y H:i') . ":\n" . $message;
+            $incomingNote .= crm_whatsapp_reply_context_note($replyContext);
             crm_append_lead_note(
                 (string) $lead['id'],
-                'Mensagem recebida pela Meta Cloud API em ' . date('d/m/Y H:i') . ":\n" . $message
+                $incomingNote
+            );
+            crm_notify_lead_reply_push(
+                $lead,
+                $message,
+                (string) ($incoming['id'] ?? ''),
+                (string) ($incoming['timestamp'] ?? '')
+            );
+        }
+
+        if (($followupAutomation['stopped'] ?? false) === true) {
+            crm_append_lead_note(
+                (string) $lead['id'],
+                'Observação do CRM em ' . date('d/m/Y H:i:s') . ":\nFollow-up cancelado automaticamente após resposta do lead; lead movido para Em contato."
             );
         }
     } catch (Throwable $error) {
@@ -125,7 +182,6 @@ foreach ($incomingMessages as $incoming) {
     }
 
     $metaResult = ['ok' => true, 'skipped' => true, 'reason' => 'Lead já existe no CRM.'];
-    $whatsappResult = ['ok' => true, 'skipped' => true, 'reason' => 'Notificação interna não repetida.'];
     $emailResult = ['ok' => true, 'skipped' => true, 'reason' => 'Notificação por e-mail não repetida.'];
 
     if (($leadResult['created'] ?? false) === true) {
@@ -137,17 +193,6 @@ foreach ($incomingMessages as $incoming) {
                 'error' => $error->getMessage(),
             ]);
             $metaResult = ['ok' => false, 'error' => 'Meta CAPI falhou.'];
-        }
-
-        try {
-            $whatsappResult = crm_whatsapp_send_lead_notification($lead);
-        } catch (Throwable $error) {
-            crm_update_whatsapp_status((string) $lead['id'], 'falhou', 'Erro ao enviar WhatsApp: ' . $error->getMessage());
-            meta_whatsapp_log('Erro notificação WhatsApp webhook Lead.', [
-                'lead_id' => (string) $lead['id'],
-                'error' => $error->getMessage(),
-            ]);
-            $whatsappResult = ['ok' => false, 'error' => 'Notificação interna falhou.'];
         }
 
         try {
@@ -168,15 +213,112 @@ foreach ($incomingMessages as $incoming) {
         }
     }
 
+    $afterHoursReply = ['ok' => true, 'skipped' => true, 'reason' => 'Resposta fora do horário não acionada.'];
+
+    try {
+        $afterHoursReply = crm_whatsapp_send_after_hours_reply(
+            $lead,
+            (string) ($incoming['id'] ?? ''),
+            'meta_cloud'
+        );
+    } catch (Throwable $error) {
+        meta_whatsapp_log('Erro ao enviar resposta automática fora do horário.', [
+            'lead_id' => (string) $lead['id'],
+            'message_id' => (string) ($incoming['id'] ?? ''),
+            'error' => $error->getMessage(),
+        ]);
+        $afterHoursReply = ['ok' => false, 'error' => 'Resposta automática fora do horário falhou.'];
+    }
+
     $results[] = [
         'ok' => true,
         'lead_id' => $lead['id'],
         'created' => (bool) ($leadResult['created'] ?? false),
         'message_id' => (string) ($incoming['id'] ?? ''),
-        'whatsapp' => $whatsappResult,
+        'followup' => $followupAutomation,
+        'after_hours_reply' => $afterHoursReply,
         'email' => $emailResult,
         'meta' => $metaResult,
     ];
+}
+
+foreach ($coexistenceMessages as $outgoing) {
+    $whatsapp = (string) ($outgoing['number'] ?? '');
+    $message = trim((string) ($outgoing['text'] ?? ''));
+    $messageId = trim((string) ($outgoing['id'] ?? ''));
+    $name = trim((string) ($outgoing['name'] ?? ''));
+
+    if ($whatsapp === '' || $message === '') {
+        continue;
+    }
+
+    if ($name === '') {
+        $name = 'Contato WhatsApp ' . substr($whatsapp, -4);
+    }
+
+    $leadPayload = [
+        'name' => $name,
+        'whatsapp' => $whatsapp,
+        'company' => 'Não informado',
+        'segment' => 'WhatsApp',
+        'advertises' => 'whatsapp',
+        'message' => '',
+        'page' => 'Meta WhatsApp Business App (Coexistência)',
+        'utm_source' => 'meta_whatsapp_cloud',
+        'utm_medium' => 'whatsapp',
+        'utm_campaign' => 'coex_mensagem_enviada',
+        'landing_path' => 'crm/api/meta-whatsapp-webhook.php',
+    ];
+
+    try {
+        $leadResult = crm_create_lead_once($leadPayload);
+        $lead = $leadResult['lead'];
+
+        if ($messageId !== '' && crm_lead_has_whatsapp_message_id($lead, $messageId)) {
+            $results[] = [
+                'ok' => true,
+                'lead_id' => $lead['id'],
+                'message_id' => $messageId,
+                'duplicate' => true,
+                'source' => 'whatsapp_business_app',
+            ];
+            continue;
+        }
+
+        $rawTimestamp = trim((string) ($outgoing['timestamp'] ?? ''));
+        $timestamp = ctype_digit($rawTimestamp) ? (int) $rawTimestamp : strtotime($rawTimestamp);
+        $sentAt = $timestamp !== false && $timestamp > 0
+            ? date('d/m/Y H:i:s', $timestamp)
+            : date('d/m/Y H:i:s');
+        $note = 'Mensagem enviada via WhatsApp Business App em ' . $sentAt . ":\n" . $message;
+
+        if ($messageId !== '') {
+            $note .= "\nCRM message ID: " . $messageId;
+        }
+
+        crm_append_lead_note((string) $lead['id'], $note);
+        crm_update_whatsapp_status((string) $lead['id'], 'enviado');
+
+        $results[] = [
+            'ok' => true,
+            'lead_id' => $lead['id'],
+            'created' => (bool) ($leadResult['created'] ?? false),
+            'message_id' => $messageId,
+            'source' => 'whatsapp_business_app',
+            'historical' => (bool) ($outgoing['historical'] ?? false),
+        ];
+    } catch (Throwable $error) {
+        meta_whatsapp_log('Erro ao registrar mensagem enviada pelo WhatsApp Business App.', [
+            'outgoing' => $outgoing,
+            'error' => $error->getMessage(),
+        ]);
+
+        $results[] = [
+            'ok' => false,
+            'whatsapp' => $whatsapp,
+            'error' => 'Não foi possível registrar a mensagem enviada pelo aplicativo.',
+        ];
+    }
 }
 
 http_response_code(200);

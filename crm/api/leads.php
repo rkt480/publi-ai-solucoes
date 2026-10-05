@@ -10,7 +10,7 @@ require_once dirname(__DIR__) . '/lib/security.php';
 require_once dirname(__DIR__) . '/lib/forms.php';
 
 header('Content-Type: application/json; charset=utf-8');
-header('X-Content-Type-Options: nosniff');
+crm_send_security_headers();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -18,7 +18,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
-$payload = json_decode(file_get_contents('php://input') ?: '{}', true);
+$contentLength = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+
+if ($contentLength > 256 * 1024) {
+    http_response_code(413);
+    echo json_encode(['ok' => false, 'error' => 'A requisição excede o tamanho permitido.']);
+    exit;
+}
+
+$rawBody = file_get_contents('php://input') ?: '';
+
+if (strlen($rawBody) > 256 * 1024) {
+    http_response_code(413);
+    echo json_encode(['ok' => false, 'error' => 'A requisição excede o tamanho permitido.']);
+    exit;
+}
+
+$payload = json_decode($rawBody !== '' ? $rawBody : '{}', true);
 
 if (!is_array($payload)) {
     http_response_code(400);
@@ -82,8 +98,8 @@ try {
     exit;
 }
 
-$whatsappResult = ['ok' => false, 'error' => 'Notificação não executada.'];
 $emailResult = ['ok' => false, 'error' => 'E-mail não executado.'];
+$whatsappResult = ['ok' => false, 'error' => 'Notificação não executada.'];
 $metaResult = ['ok' => false, 'error' => 'Meta CAPI não executada.'];
 
 if (($leadResult['created'] ?? false) === true) {
@@ -101,6 +117,7 @@ if (($leadResult['created'] ?? false) === true) {
         $whatsappResult = crm_whatsapp_send_lead_notification($lead);
     } catch (Throwable $error) {
         crm_update_whatsapp_status((string) $lead['id'], 'falhou', 'Erro ao enviar WhatsApp: ' . $error->getMessage());
+        $whatsappResult = ['ok' => false, 'error' => $error->getMessage()];
         error_log('Erro WhatsApp no lead ' . (string) $lead['id'] . ': ' . $error->getMessage());
     }
 

@@ -174,7 +174,7 @@ function crm_sanitize_form_config(array $input): array
         if (!in_array($type, $allowedTypes, true)) {
             $type = 'text';
         }
-        $system = in_array($id, ['name', 'whatsapp', 'company'], true);
+        $system = in_array($id, ['name', 'whatsapp', 'cpf', 'company'], true);
         $question = [
             'id' => $id,
             'label' => $label,
@@ -288,7 +288,7 @@ function crm_prepare_form_submission(array $form, array $payload): array
 
     foreach (($config['questions'] ?? []) as $question) {
         $id = (string) ($question['id'] ?? '');
-        $rawValue = in_array($id, ['name', 'whatsapp', 'company'], true)
+        $rawValue = in_array($id, ['name', 'whatsapp', 'cpf', 'company'], true)
             ? trim((string) ($payload[$id] ?? ''))
             : trim((string) ($answersInput[$id] ?? ''));
 

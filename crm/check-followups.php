@@ -5,7 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 
-crm_require_login();
+crm_require_sales_manager();
 
 header('Content-Type: text/plain; charset=utf-8');
 header('X-Content-Type-Options: nosniff');

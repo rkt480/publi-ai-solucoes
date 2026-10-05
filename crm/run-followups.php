@@ -28,7 +28,7 @@ if ($lockHandle === false || !flock($lockHandle, LOCK_EX | LOCK_NB)) {
 }
 
 if (PHP_SAPI !== 'cli') {
-    crm_require_login();
+    crm_require_sales_manager();
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         http_response_code(405);

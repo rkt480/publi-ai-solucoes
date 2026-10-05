@@ -39,10 +39,48 @@ if ($id === '' || !crm_kanban_status_exists($status)) {
 
 $leadBeforeUpdate = crm_find_lead($id);
 
+if (
+    is_array($leadBeforeUpdate)
+    && (string) ($leadBeforeUpdate['status'] ?? '') !== 'fechado'
+    && $status === 'fechado'
+    && !crm_lead_has_cpf($leadBeforeUpdate)
+) {
+    http_response_code(422);
+    echo json_encode([
+        'ok' => false,
+        'code' => 'cpf_required',
+        'error' => 'Informe o CPF completo do lead antes de movê-lo para Fechado.',
+    ]);
+    exit;
+}
+
 if (!crm_move_lead($id, $status, $orders)) {
     http_response_code(404);
     echo json_encode(['ok' => false, 'error' => 'Lead não encontrado.']);
     exit;
+}
+
+$automaticFollowup = [
+    'ok' => true,
+    'triggered' => false,
+    'reason' => 'status_unchanged_or_without_automatic_followup',
+];
+
+if (is_array($leadBeforeUpdate) && (string) ($leadBeforeUpdate['status'] ?? '') !== $status) {
+    try {
+        $automaticFollowup = crm_trigger_automatic_followup(
+            $id,
+            (string) ($leadBeforeUpdate['status'] ?? ''),
+            $status
+        );
+    } catch (Throwable $error) {
+        error_log('Erro ao iniciar follow-up automático do lead ' . $id . ': ' . $error->getMessage());
+        $automaticFollowup = [
+            'ok' => false,
+            'triggered' => false,
+            'error' => 'O lead foi movido, mas o follow-up automático não pôde ser iniciado.',
+        ];
+    }
 }
 
 $metaResult = ['ok' => false, 'skipped' => true, 'error' => 'Meta CAPI não executada.'];
@@ -60,4 +98,8 @@ if (is_array($leadBeforeUpdate) && (string) ($leadBeforeUpdate['status'] ?? '') 
     }
 }
 
-echo json_encode(['ok' => true, 'meta' => $metaResult]);
+echo json_encode([
+    'ok' => true,
+    'meta' => $metaResult,
+    'followup' => $automaticFollowup,
+]);

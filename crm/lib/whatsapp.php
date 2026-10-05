@@ -2,154 +2,481 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/btzap.php';
 require_once __DIR__ . '/meta-whatsapp.php';
 require_once __DIR__ . '/pilot-status.php';
 require_once __DIR__ . '/settings.php';
+require_once __DIR__ . '/whatsapp-templates.php';
+require_once __DIR__ . '/btzap.php';
 
 function crm_whatsapp_provider_label(?string $provider = null): string
 {
     $provider = $provider ?? crm_whatsapp_provider();
 
     return match ($provider) {
+        'btzap' => 'BTZap',
         'meta_cloud' => 'Meta Cloud API',
         'pilot_status' => 'Pilot Status',
-        'crm' => 'CRM',
-        default => 'BTZap',
+        default => 'Pilot Status',
     };
 }
 
-function crm_whatsapp_sendable_provider(string $provider): string
+function crm_whatsapp_reply_context_note(array $context): string
 {
-    $provider = trim($provider);
+    $stored = [];
 
-    return in_array($provider, ['btzap', 'meta_cloud', 'pilot_status'], true) ? $provider : crm_whatsapp_provider();
+    foreach (['id', 'text', 'type', 'url'] as $key) {
+        $value = trim((string) ($context[$key] ?? ''));
+
+        if ($value !== '') {
+            $stored[$key] = $value;
+        }
+    }
+
+    if ($stored === []) {
+        return '';
+    }
+
+    $json = json_encode($stored, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+    return is_string($json) && $json !== '' ? "\n[crm_reply]" . $json : '';
 }
 
-function crm_whatsapp_provider_for_lead(array $lead): string
+function crm_whatsapp_response_message_id(array $result): string
 {
-    $source = strtolower(implode(' ', [
-        (string) ($lead['utm_source'] ?? ''),
-        (string) ($lead['page'] ?? ''),
-        (string) ($lead['landing_path'] ?? ''),
-        (string) ($lead['notes'] ?? ''),
-    ]));
+    $response = $result['response'] ?? null;
+    $candidates = [];
 
-    if (str_contains($source, 'meta_whatsapp') || str_contains($source, 'meta cloud')) {
-        return 'meta_cloud';
+    if (is_array($response)) {
+        $candidates = [
+            $response['id'] ?? null,
+            $response['message_id'] ?? null,
+            $response['messageId'] ?? null,
+            is_array($response['messages'] ?? null) ? ($response['messages'][0]['id'] ?? null) : null,
+            is_array($response['data'] ?? null) ? ($response['data']['id'] ?? null) : null,
+            is_array($response['data'] ?? null) && is_array($response['data']['messages'] ?? null)
+                ? ($response['data']['messages'][0]['id'] ?? null)
+                : null,
+        ];
     }
 
-    if (str_contains($source, 'pilot_status') || str_contains($source, 'pilot status') || str_contains($source, 'pilot-status')) {
-        return 'pilot_status';
+    foreach ($candidates as $candidate) {
+        if (is_scalar($candidate) && trim((string) $candidate) !== '') {
+            return trim((string) $candidate);
+        }
     }
 
-    if (str_contains($source, 'btzap')) {
-        return 'btzap';
-    }
-
-    return 'crm';
+    return '';
 }
 
-function crm_whatsapp_send_provider_for_lead(array $lead, ?string $preferredProvider = null): string
+function crm_whatsapp_after_hours_settings(): array
 {
-    if ($preferredProvider !== null && in_array($preferredProvider, ['btzap', 'meta_cloud', 'pilot_status'], true)) {
-        return $preferredProvider;
-    }
+    $settings = crm_read_settings();
 
-    $leadProvider = crm_whatsapp_provider_for_lead($lead);
-
-    if (in_array($leadProvider, ['btzap', 'meta_cloud', 'pilot_status'], true)) {
-        return $leadProvider;
-    }
-
-    return crm_whatsapp_provider();
+    return [
+        'enabled' => !empty($settings['whatsapp_after_hours_enabled']),
+        'business_start_time' => crm_normalize_whatsapp_business_time(
+            (string) ($settings['whatsapp_business_start_time'] ?? ''),
+            '08:00:00'
+        ),
+        'business_end_time' => crm_normalize_whatsapp_business_time(
+            (string) ($settings['whatsapp_business_end_time'] ?? ''),
+            '18:00:00'
+        ),
+        'saturday_enabled' => !empty($settings['whatsapp_business_saturday_enabled']),
+        'sunday_enabled' => !empty($settings['whatsapp_business_sunday_enabled']),
+        'message' => trim((string) ($settings['whatsapp_after_hours_message'] ?? ''))
+            ?: 'Olá! Nosso atendimento funciona em horário comercial. Recebemos sua mensagem e retornaremos assim que possível.',
+    ];
 }
 
-function crm_whatsapp_configured_send_providers(): array
+function crm_whatsapp_is_outside_business_hours(?DateTimeImmutable $now = null): bool
 {
-    $providers = [];
+    $afterHours = crm_whatsapp_after_hours_settings();
 
-    if (crm_meta_whatsapp_is_configured()) {
-        $providers['meta_cloud'] = crm_whatsapp_provider_label('meta_cloud');
+    if (!$afterHours['enabled']) {
+        return false;
     }
 
-    if (crm_pilot_status_is_configured()) {
-        $providers['pilot_status'] = crm_whatsapp_provider_label('pilot_status');
+    $now ??= new DateTimeImmutable('now', new DateTimeZone(date_default_timezone_get()));
+    $dayOfWeek = (int) $now->format('N');
+
+    if ($dayOfWeek === 6 && !$afterHours['saturday_enabled']) {
+        return true;
     }
 
-    if (btzap_is_configured()) {
-        $providers['btzap'] = crm_whatsapp_provider_label('btzap');
+    if ($dayOfWeek === 7 && !$afterHours['sunday_enabled']) {
+        return true;
     }
 
-    return $providers;
+    $currentTime = $now->format('H:i:s');
+
+    return $currentTime < $afterHours['business_start_time']
+        || $currentTime >= $afterHours['business_end_time'];
 }
 
-function crm_whatsapp_send_text_via(string $provider, string $number, string $text, bool $usePresence = true): array
+function crm_whatsapp_after_hours_reply_was_sent(array $lead, string $incomingMessageId): bool
 {
-    $provider = crm_whatsapp_sendable_provider($provider);
+    $incomingMessageId = trim($incomingMessageId);
+    $notes = (string) ($lead['notes'] ?? '');
 
-    if ($provider === 'meta_cloud') {
-        return meta_whatsapp_send_text($number, $text);
+    if ($incomingMessageId !== '' && str_contains($notes, 'CRM gatilho de horário: ' . $incomingMessageId)) {
+        return true;
     }
 
-    if ($provider === 'pilot_status') {
-        return pilot_status_send_text($number, $text);
+    return preg_match(
+        '/Resposta automática fora do horário enviada via .* em '
+        . preg_quote(date('d/m/Y'), '/')
+        . ' \d{2}:\d{2}:\d{2}/u',
+        $notes
+    ) === 1;
+}
+
+function crm_whatsapp_send_after_hours_reply(
+    array $lead,
+    string $incomingMessageId,
+    ?string $provider = null
+): array {
+    $afterHours = crm_whatsapp_after_hours_settings();
+
+    if (!$afterHours['enabled']) {
+        return ['ok' => true, 'skipped' => true, 'reason' => 'Resposta fora do horário desativada.'];
     }
 
-    if (!btzap_is_configured()) {
+    if (!crm_whatsapp_is_outside_business_hours()) {
+        return ['ok' => true, 'skipped' => true, 'reason' => 'Dentro do horário comercial.'];
+    }
+
+    $incomingMessageId = trim($incomingMessageId);
+
+    $number = crm_normalize_lead_whatsapp((string) ($lead['whatsapp'] ?? ''));
+
+    if ($number === '') {
+        return ['ok' => false, 'error' => 'Este contato não tem WhatsApp válido para resposta automática.'];
+    }
+
+    $provider = $provider ?? crm_whatsapp_provider();
+
+    if ($provider === 'btzap' && !btzap_is_configured()) {
         return ['ok' => false, 'error' => 'BTZap ainda não configurado.'];
     }
 
-    return btzap_send_text(btzap_normalize_phone($number), $text, $usePresence);
+    $leadId = trim((string) ($lead['id'] ?? ''));
+    $lockName = 'crm_after_hours_reply_' . substr(hash('sha256', $leadId . date('Y-m-d')), 0, 40);
+    $lockStmt = crm_db()->prepare('SELECT GET_LOCK(:lock_name, 5)');
+    $lockStmt->execute(['lock_name' => $lockName]);
+
+    if ((int) $lockStmt->fetchColumn() !== 1) {
+        return ['ok' => true, 'skipped' => true, 'reason' => 'Outra resposta automática está sendo processada.'];
+    }
+
+    try {
+        $freshLead = $leadId !== '' ? crm_find_lead($leadId, false) : null;
+        $leadForCheck = is_array($freshLead) ? $freshLead : $lead;
+
+        if (crm_whatsapp_after_hours_reply_was_sent($leadForCheck, $incomingMessageId)) {
+            return ['ok' => true, 'skipped' => true, 'duplicate' => true, 'reason' => 'Resposta automática já enviada neste período fora do horário.'];
+        }
+
+        $result = match ($provider) {
+            'meta_cloud' => meta_whatsapp_send_text($number, $afterHours['message']),
+            'btzap' => btzap_send_text($number, $afterHours['message']),
+            default => pilot_status_send_text($number, $afterHours['message']),
+        };
+
+        if (($result['ok'] ?? false) !== true) {
+            return $result;
+        }
+
+        $messageIdMarker = $incomingMessageId !== ''
+            ? "\nCRM gatilho de horário: " . $incomingMessageId
+            : '';
+        $sentMessageId = crm_whatsapp_response_message_id($result);
+
+        if ($sentMessageId !== '') {
+            $messageIdMarker .= "\nCRM message ID: " . $sentMessageId;
+        }
+        $queuedLabel = $provider === 'pilot_status' ? ' (aceita pelo provedor)' : '';
+        $note = 'Resposta automática fora do horário enviada via '
+            . crm_whatsapp_provider_label($provider)
+            . $queuedLabel
+            . ' em ' . date('d/m/Y H:i:s') . ":\n"
+            . $afterHours['message']
+            . $messageIdMarker;
+
+        crm_append_lead_note($leadId, $note);
+        crm_update_whatsapp_status($leadId, $provider === 'pilot_status' ? 'aguardando' : 'enviado');
+
+        return $result + ['automatic' => true];
+    } finally {
+        $unlockStmt = crm_db()->prepare('SELECT RELEASE_LOCK(:lock_name)');
+        $unlockStmt->execute(['lock_name' => $lockName]);
+    }
 }
 
 function crm_whatsapp_send_text(string $number, string $text, bool $usePresence = true): array
 {
-    return crm_whatsapp_send_text_via(crm_whatsapp_provider(), $number, $text, $usePresence);
-}
+    if (crm_whatsapp_provider() === 'btzap') {
+        if (!btzap_is_configured()) {
+            return ['ok' => false, 'error' => 'BTZap ainda não configurado.'];
+        }
 
-function crm_whatsapp_send_template_via(string $provider, string $number, string $templateId, string $language = 'pt_BR', array $variables = []): array
-{
-    $provider = crm_whatsapp_sendable_provider($provider);
-
-    if ($provider === 'meta_cloud') {
-        return meta_whatsapp_send_template($number, $templateId, $language, $variables);
+        return btzap_send_text(btzap_normalize_phone($number), $text, $usePresence);
     }
 
-    if ($provider === 'pilot_status') {
-        return pilot_status_send_template($number, $templateId, $variables);
+    if (crm_whatsapp_provider() === 'meta_cloud') {
+        return meta_whatsapp_send_text($number, $text);
     }
 
-    return ['ok' => false, 'error' => 'Templates só estão disponíveis para Meta Cloud API ou Pilot Status.'];
-}
-
-function crm_whatsapp_send_template(string $number, string $templateId, string $language = 'pt_BR', array $variables = []): array
-{
-    return crm_whatsapp_send_template_via(crm_whatsapp_provider(), $number, $templateId, $language, $variables);
+    return pilot_status_send_text($number, $text);
 }
 
 function crm_whatsapp_send_lead_notification(array $lead): array
 {
+    $provider = crm_whatsapp_provider();
+
+    if ($provider === 'btzap') {
+        return btzap_send_lead_notification($lead);
+    }
+
+    $leadId = (string) ($lead['id'] ?? '');
+    $configured = $provider === 'meta_cloud'
+        ? crm_meta_whatsapp_is_configured()
+        : crm_pilot_status_is_configured();
+
+    if (!$configured) {
+        $label = crm_whatsapp_provider_label($provider);
+        crm_update_whatsapp_status($leadId, 'nao_configurado', $label . ' ainda não configurado.');
+        return ['ok' => false, 'error' => $label . ' ainda não configurado.'];
+    }
+
+    $number = crm_whatsapp_number();
+
+    if ($number === '') {
+        crm_update_whatsapp_status($leadId, 'notifica_sem_numero', 'Número interno do WhatsApp não configurado.');
+        return ['ok' => false, 'error' => 'Número interno do WhatsApp não configurado.'];
+    }
+
+    $messageTemplate = $provider === 'pilot_status'
+        ? (string) (crm_pilot_status_settings()['internal_notification_message'] ?? '')
+        : (string) (btzap_config()['internal_notification_message'] ?? '');
+    $message = crm_render_lead_notification($lead, $messageTemplate);
+    $result = $provider === 'meta_cloud'
+        ? meta_whatsapp_send_text($number, $message)
+        : pilot_status_send_text($number, $message);
+
+    if (($result['ok'] ?? false) === true) {
+        crm_update_whatsapp_status($leadId, 'notifica_enviada');
+        return $result;
+    }
+
+    crm_update_whatsapp_status($leadId, 'notifica_falhou', (string) ($result['error'] ?? 'Falha ao enviar.'));
+    return $result;
+}
+
+function crm_whatsapp_send_media(
+    string $number,
+    string $filePath,
+    string $mimeType,
+    string $mediaType,
+    string $caption = '',
+    string $fileName = ''
+): array {
+    if (crm_whatsapp_provider() === 'btzap') {
+        return ['ok' => false, 'error' => 'O envio de mídia ainda não está disponível pelo BTZap.'];
+    }
+
     if (crm_whatsapp_provider() === 'meta_cloud') {
-        return meta_whatsapp_send_lead_notification($lead);
+        return meta_whatsapp_send_media($number, $filePath, $mimeType, $mediaType, $caption, $fileName);
     }
 
-    if (crm_whatsapp_provider() === 'pilot_status') {
-        return pilot_status_send_lead_notification($lead);
-    }
-
-    return btzap_send_lead_notification($lead);
+    return pilot_status_send_media($number, $filePath, $mimeType, $mediaType, $caption, $fileName);
 }
 
 function crm_whatsapp_send_followup(array $queueItem): array
 {
-    if (crm_whatsapp_provider() === 'meta_cloud') {
-        return meta_whatsapp_send_followup($queueItem);
+    if (crm_whatsapp_provider() === 'btzap' && !btzap_is_configured()) {
+        return ['ok' => false, 'error' => 'BTZap ainda não configurado.'];
     }
 
-    if (crm_whatsapp_provider() === 'pilot_status') {
-        return pilot_status_send_followup($queueItem);
+    $templateId = (int) ($queueItem['template_id'] ?? 0);
+
+    if ($templateId > 0) {
+        $template = crm_find_whatsapp_template($templateId);
+
+        if (!is_array($template) || !crm_whatsapp_template_is_sendable($template)) {
+            return ['ok' => false, 'error' => 'A etapa do follow-up depende de um template aprovado e ativo.'];
+        }
+
+        $variables = crm_whatsapp_followup_template_variables($queueItem, $template);
+
+        if (!$variables['ok']) {
+            return $variables;
+        }
+
+        $number = crm_normalize_whatsapp_number((string) ($queueItem['whatsapp'] ?? ''));
+
+        if ($number === '') {
+            return ['ok' => false, 'error' => 'WhatsApp inválido.'];
+        }
+
+        $providerVariables = $variables['values'];
+
+        $result = match (crm_whatsapp_provider()) {
+            'pilot_status' => pilot_status_send_template($number, $template, $providerVariables),
+            'btzap' => btzap_send_text(
+                $number,
+                crm_whatsapp_template_render(
+                    (string) ($template['body_text'] ?? ''),
+                    $providerVariables,
+                    $queueItem
+                )
+            ),
+            default => meta_whatsapp_send_template($number, $template, array_values($providerVariables)),
+        };
+
+        if (($result['ok'] ?? false) === true) {
+            crm_record_followup_template_send($queueItem, $template, $providerVariables, $result);
+        }
+
+        return $result;
     }
 
-    return btzap_send_followup($queueItem);
+    $legacyLead = [
+        'created_at' => (string) ($queueItem['lead_created_at'] ?? ''),
+        'message' => (string) ($queueItem['lead_message'] ?? ''),
+        'notes' => (string) ($queueItem['lead_notes'] ?? ''),
+    ];
+
+    if (!crm_whatsapp_is_in_24h_window($legacyLead)) {
+        return ['ok' => false, 'error' => 'Esta etapa usa mensagem livre, mas a janela de 24 horas está encerrada. Selecione um template aprovado.'];
+    }
+
+    $senderName = trim((string) ($queueItem['assigned_user_name'] ?? ''));
+
+    if ($senderName === '') {
+        $senderName = trim((string) ($queueItem['assigned_username'] ?? ''));
+    }
+
+    if ($senderName !== '') {
+        $queueItem['message'] = '*' . $senderName . ", disse:*\n" . ltrim((string) ($queueItem['message'] ?? ''));
+    }
+
+    $result = match (crm_whatsapp_provider()) {
+        'meta_cloud' => meta_whatsapp_send_followup($queueItem),
+        'btzap' => btzap_send_followup($queueItem),
+        default => pilot_status_send_followup($queueItem),
+    };
+
+    if (($result['ok'] ?? false) === true) {
+        crm_record_followup_text_send($queueItem, $result);
+    }
+
+    return $result;
+}
+
+function crm_whatsapp_followup_template_variables(array $queueItem, array $template): array
+{
+    $mapping = json_decode((string) ($queueItem['variable_mapping'] ?? ''), true);
+    $mapping = is_array($mapping) ? $mapping : [];
+    $templateVariables = crm_whatsapp_template_variable_keys((string) ($template['body_text'] ?? ''));
+    $leadValues = [
+        'name' => (string) ($queueItem['name'] ?? ''),
+        'company' => (string) ($queueItem['company'] ?? ''),
+        'segment' => (string) ($queueItem['segment'] ?? ''),
+        'message' => (string) ($queueItem['lead_message'] ?? ''),
+        'whatsapp' => (string) ($queueItem['whatsapp'] ?? ''),
+        'seller' => crm_whatsapp_followup_seller_name($queueItem),
+    ];
+    $values = [];
+
+    foreach ($templateVariables as $index => $variable) {
+        $field = trim((string) ($mapping[$variable] ?? ''));
+
+        if ($field === '') {
+            $field = match (strtolower($variable)) {
+                'name', 'nome' => 'name',
+                'company', 'empresa' => 'company',
+                'segment', 'segmento' => 'segment',
+                'message', 'mensagem' => 'message',
+                'whatsapp', 'phone', 'telefone' => 'whatsapp',
+                'seller', 'vendedor', 'atendente' => 'seller',
+                default => ['name', 'company', 'segment', 'message'][$index] ?? 'name',
+            };
+        }
+
+        if (!array_key_exists($field, $leadValues)) {
+            return ['ok' => false, 'error' => 'A variável {{' . $variable . '}} não está mapeada para um campo válido do lead.'];
+        }
+
+        $value = trim($leadValues[$field]);
+
+        if ($value === '') {
+            return ['ok' => false, 'error' => 'O campo ' . $field . ' está vazio para preencher a variável {{' . $variable . '}}.'];
+        }
+
+        $values[$variable] = $value;
+    }
+
+    return ['ok' => true, 'values' => $values];
+}
+
+function crm_whatsapp_followup_seller_name(array $queueItem): string
+{
+    $seller = trim((string) ($queueItem['assigned_user_name'] ?? ''));
+
+    if ($seller === '') {
+        $seller = trim((string) ($queueItem['assigned_username'] ?? ''));
+    }
+
+    return $seller !== '' ? $seller : 'Equipe comercial';
+}
+
+function crm_record_followup_template_send(array $queueItem, array $template, array $providerVariables, array $result = []): void
+{
+    $provider = crm_whatsapp_provider();
+    $providerLabel = crm_whatsapp_provider_label($provider);
+    $renderContext = $queueItem + [
+        'seller' => crm_whatsapp_followup_seller_name($queueItem),
+    ];
+    $renderedBody = crm_whatsapp_template_render(
+        (string) ($template['body_text'] ?? ''),
+        $providerVariables,
+        $renderContext
+    );
+    $seller = crm_whatsapp_followup_seller_name($queueItem);
+    $note = 'Template "' . (string) ($template['name'] ?? 'sem nome') . '" enviado via ' . $providerLabel . ' em ' . date('d/m/Y H:i:s') . ":\n"
+        . 'Follow-up · vendedor: ' . $seller . "\n"
+        . $renderedBody;
+    $sentMessageId = crm_whatsapp_response_message_id($result);
+
+    if ($sentMessageId !== '') {
+        $note .= "\nCRM message ID: " . $sentMessageId;
+    }
+
+    try {
+        crm_append_lead_note((string) ($queueItem['lead_id'] ?? ''), $note);
+        crm_update_whatsapp_status((string) ($queueItem['lead_id'] ?? ''), $provider === 'pilot_status' ? 'aguardando' : 'enviado');
+    } catch (Throwable $error) {
+        error_log('Follow-up enviado, mas não foi possível registrar o histórico do lead: ' . $error->getMessage());
+    }
+}
+
+function crm_record_followup_text_send(array $queueItem, array $result = []): void
+{
+    $provider = crm_whatsapp_provider();
+    $note = 'Mensagem enviada via ' . crm_whatsapp_provider_label($provider) . ' em ' . date('d/m/Y H:i:s') . ":\n"
+        . 'Follow-up · vendedor: ' . crm_whatsapp_followup_seller_name($queueItem) . "\n"
+        . (string) ($queueItem['message'] ?? '');
+    $sentMessageId = crm_whatsapp_response_message_id($result);
+
+    if ($sentMessageId !== '') {
+        $note .= "\nCRM message ID: " . $sentMessageId;
+    }
+
+    try {
+        crm_append_lead_note((string) ($queueItem['lead_id'] ?? ''), $note);
+        crm_update_whatsapp_status((string) ($queueItem['lead_id'] ?? ''), $provider === 'pilot_status' ? 'aguardando' : 'enviado');
+    } catch (Throwable $error) {
+        error_log('Follow-up enviado, mas não foi possível registrar o histórico do lead: ' . $error->getMessage());
+    }
 }

@@ -77,7 +77,7 @@ function crm_db_reconnect(): PDO
 
 function crm_schema_version(): string
 {
-    return '20261004.1';
+    return '20261206.1';
 }
 
 function crm_schema_version_is_current(PDO $pdo): bool
@@ -324,6 +324,24 @@ function crm_ensure_crm_schema(PDO $pdo): void
             INDEX idx_lead_timeline_events_type (event_type, created_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
     );
+
+    $pdo->exec(
+        'CREATE TABLE IF NOT EXISTS rd_webhook_conversions (
+            event_key CHAR(64) PRIMARY KEY,
+            contact_key CHAR(64) NULL,
+            lead_id VARCHAR(32) NOT NULL,
+            created_at DATETIME NOT NULL,
+            INDEX idx_rd_webhook_conversions_contact (contact_key, created_at),
+            INDEX idx_rd_webhook_conversions_lead (lead_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+    );
+
+    if (!crm_column_exists($pdo, 'rd_webhook_conversions', 'contact_key')) {
+        $pdo->exec('ALTER TABLE rd_webhook_conversions ADD COLUMN contact_key CHAR(64) NULL AFTER event_key');
+    }
+    if (!crm_index_exists($pdo, 'rd_webhook_conversions', 'idx_rd_webhook_conversions_contact')) {
+        $pdo->exec('ALTER TABLE rd_webhook_conversions ADD INDEX idx_rd_webhook_conversions_contact (contact_key, created_at)');
+    }
 
     $pdo->exec(
         'CREATE TABLE IF NOT EXISTS crm_push_subscriptions (
@@ -951,6 +969,25 @@ function crm_parse_tags(string $tags): array
 function crm_encode_tags(string $tags): string
 {
     return json_encode(crm_parse_tags($tags), JSON_UNESCAPED_UNICODE) ?: '[]';
+}
+
+function crm_is_technical_lead_answer(string $key, string $value = ''): bool
+{
+    $normalizedKey = strtolower((string) preg_replace('/[^a-zA-Z0-9]+/', '', $key));
+
+    if (in_array($normalizedKey, [
+        'useragent',
+        'device',
+        'assetid',
+        'conversionpayload',
+        'cdporiginalevent',
+        'lastmarkedopportunitydate',
+        'uuid',
+    ], true)) {
+        return true;
+    }
+
+    return $normalizedKey === 'interest' && is_numeric(trim($value));
 }
 
 function crm_normalize_money($value): ?string
@@ -1993,7 +2030,7 @@ function crm_read_lead_summaries(): array
                 leads.cpf, leads.message, leads.notes, leads.tags, leads.status,
                 leads.kanban_position, leads.assigned_user_id, leads.created_at,
                 leads.updated_at, leads.last_activity_at, leads.page,
-                leads.utm_source, leads.landing_path,
+                leads.utm_source, leads.referrer, leads.landing_path,
                 crm_users.name AS assigned_user_name, crm_users.username AS assigned_username
         FROM leads
         LEFT JOIN crm_users ON crm_users.id = leads.assigned_user_id
@@ -2309,7 +2346,7 @@ function crm_create_lead(array $payload): array
     return $lead;
 }
 
-function crm_create_lead_once(array $payload): array
+function crm_create_lead_once(array $payload, bool $notifyPush = true): array
 {
     $whatsapp = (string) ($payload['whatsapp'] ?? '');
     $normalizedWhatsapp = crm_normalize_lead_whatsapp($whatsapp);
@@ -2318,7 +2355,9 @@ function crm_create_lead_once(array $payload): array
     // operação. Webhooks e envios repetidos podem chegar ao mesmo tempo.
     if ($normalizedWhatsapp === '') {
         $lead = crm_create_lead($payload);
-        crm_notify_created_lead_push($lead);
+        if ($notifyPush) {
+            crm_notify_created_lead_push($lead);
+        }
 
         return ['lead' => $lead, 'created' => true];
     }
@@ -2344,9 +2383,288 @@ function crm_create_lead_once(array $payload): array
         }
 
         $lead = crm_create_lead($payload);
-        crm_notify_created_lead_push($lead);
+        if ($notifyPush) {
+            crm_notify_created_lead_push($lead);
+        }
 
         return ['lead' => $lead, 'created' => true];
+    } finally {
+        $unlockStmt = $db->prepare('SELECT RELEASE_LOCK(:lock_name)');
+        $unlockStmt->execute(['lock_name' => $lockName]);
+    }
+}
+
+function crm_reactivate_lead_from_webhook(array $lead, array $payload, string $sourceLabel, string $submissionHash = ''): array
+{
+    $db = crm_db();
+    if (!$db->inTransaction()) {
+        throw new LogicException('A reativação do lead precisa de uma transação.');
+    }
+
+    $leadId = (string) ($lead['id'] ?? '');
+    $lockLead = $db->prepare('SELECT * FROM leads WHERE id = :id LIMIT 1 FOR UPDATE');
+    $lockLead->execute(['id' => $leadId]);
+    $lead = $lockLead->fetch();
+    if (!is_array($lead)) {
+        throw new RuntimeException('Contato original não encontrado para reativação.');
+    }
+
+    $payload = crm_apply_page_attribution($payload);
+    $previousStatus = (string) ($lead['status'] ?? '');
+    $now = date('Y-m-d H:i:s');
+    $storedAnswers = json_decode((string) ($lead['form_answers'] ?? '[]'), true);
+    $storedAnswers = is_array($storedAnswers) ? $storedAnswers : [];
+    $newAnswers = is_array($payload['form_answers'] ?? null) ? $payload['form_answers'] : [];
+    $page = trim((string) ($payload['page'] ?? ''));
+
+    if ($newAnswers !== []) {
+        $storedAnswers[] = [
+            'question_id' => 'webhook_reentry',
+            'question' => 'Nova inscrição (' . $sourceLabel . ')',
+            'value' => date('d/m/Y H:i') . ($page !== '' ? ' · ' . $page : ''),
+            'answer' => date('d/m/Y H:i') . ($page !== '' ? ' · ' . $page : ''),
+        ];
+        array_push($storedAnswers, ...$newAnswers);
+    }
+
+    $fields = [
+        'id' => $leadId,
+        'name' => trim((string) ($payload['name'] ?? '')) ?: (string) ($lead['name'] ?? ''),
+        'whatsapp' => crm_normalize_lead_whatsapp((string) ($payload['whatsapp'] ?? '')) ?: (string) ($lead['whatsapp'] ?? ''),
+        'company' => trim((string) ($payload['company'] ?? '')) ?: (string) ($lead['company'] ?? ''),
+        'cpf' => crm_normalize_cpf((string) ($payload['cpf'] ?? '')) ?: (string) ($lead['cpf'] ?? ''),
+        'segment' => trim((string) ($payload['segment'] ?? '')) ?: (string) ($lead['segment'] ?? ''),
+        'advertises' => trim((string) ($payload['advertises'] ?? '')) ?: (string) ($lead['advertises'] ?? ''),
+        'message' => trim((string) ($payload['message'] ?? '')) ?: (string) ($lead['message'] ?? ''),
+        'page' => $page !== '' ? $page : (string) ($lead['page'] ?? ''),
+        'utm_source' => trim((string) ($payload['utm_source'] ?? '')),
+        'utm_medium' => trim((string) ($payload['utm_medium'] ?? '')),
+        'utm_campaign' => trim((string) ($payload['utm_campaign'] ?? '')),
+        'utm_content' => trim((string) ($payload['utm_content'] ?? '')),
+        'utm_term' => trim((string) ($payload['utm_term'] ?? '')),
+        'referrer' => trim((string) ($payload['referrer'] ?? '')),
+        'landing_path' => trim((string) ($payload['landing_path'] ?? '')),
+        'form_answers' => json_encode($storedAnswers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]',
+        'tags' => crm_encode_tags(implode(',', array_merge(
+            crm_decode_lead_tags($lead),
+            crm_parse_tags((string) ($payload['tags'] ?? ''))
+        ))),
+        'last_activity_at' => $now,
+        'updated_at' => $now,
+    ];
+
+    $stmt = $db->prepare(
+        'UPDATE leads SET
+            name = :name, whatsapp = :whatsapp, company = :company, cpf = :cpf,
+            segment = :segment, advertises = :advertises, message = :message,
+            page = :page, utm_source = :utm_source, utm_medium = :utm_medium,
+            utm_campaign = :utm_campaign, utm_content = :utm_content,
+            utm_term = :utm_term, referrer = :referrer,
+            landing_path = :landing_path, form_answers = :form_answers,
+            tags = :tags,
+            status = "novo", kanban_position = 0,
+            lost_at = NULL, lost_reason = NULL, closed_at = NULL,
+            last_activity_at = :last_activity_at,
+            last_activity_type = "webhook_reentry", updated_at = :updated_at
+         WHERE id = :id'
+    );
+    $stmt->execute($fields);
+
+    if ($previousStatus === 'followup') {
+        $cancel = $db->prepare(
+            'UPDATE followup_queue SET status = "cancelado", sent_at = NULL,
+                error = "Cancelado porque o lead voltou para Novo após nova inscrição."
+             WHERE lead_id = :lead_id AND status = "pendente"'
+        );
+        $cancel->execute(['lead_id' => $leadId]);
+    }
+
+    $description = 'Nova inscrição por ' . $sourceLabel;
+    if ($page !== '') {
+        $description .= ' em ' . $page;
+    }
+    $description .= $previousStatus === 'novo'
+        ? '. Contato permanece em Novo.'
+        : '. Movido de ' . crm_kanban_status_label($previousStatus) . ' para Novo.';
+    crm_record_lead_timeline_event(
+        $leadId,
+        'webhook_reentry',
+        'Lead entrou em contato novamente',
+        $description,
+        'Sistema',
+        null,
+        [
+            'source' => $sourceLabel,
+            'previous_status' => $previousStatus,
+            'previous_page' => (string) ($lead['page'] ?? ''),
+            'previous_utm_source' => (string) ($lead['utm_source'] ?? ''),
+            'previous_utm_campaign' => (string) ($lead['utm_campaign'] ?? ''),
+            'page' => $fields['page'],
+            'utm_source' => $fields['utm_source'],
+            'utm_campaign' => $fields['utm_campaign'],
+            'answers' => $newAnswers,
+            'submission_hash' => $submissionHash,
+        ]
+    );
+
+    $find = $db->prepare('SELECT * FROM leads WHERE id = :id LIMIT 1');
+    $find->execute(['id' => $leadId]);
+    return $find->fetch() ?: $lead;
+}
+
+function crm_receive_landing_webhook_lead_once(array $payload, string $submissionHash): array
+{
+    $whatsapp = crm_normalize_lead_whatsapp((string) ($payload['whatsapp'] ?? ''));
+    if ($whatsapp === '' || !preg_match('/^[a-f0-9]{64}$/', $submissionHash)) {
+        throw new InvalidArgumentException('Cadastro da landing page inválido.');
+    }
+
+    $db = crm_db();
+    $lockName = 'crm_lead_whatsapp_' . substr(hash('sha256', $whatsapp), 0, 40);
+    $lockStmt = $db->prepare('SELECT GET_LOCK(:lock_name, 10)');
+    $lockStmt->execute(['lock_name' => $lockName]);
+    if ((int) $lockStmt->fetchColumn() !== 1) {
+        throw new RuntimeException('Não foi possível reservar o contato da landing page.');
+    }
+
+    try {
+        $existingLead = crm_find_lead_by_whatsapp($whatsapp);
+        if (is_array($existingLead)) {
+            $recent = $db->prepare(
+                'SELECT metadata FROM lead_timeline_events
+                 WHERE lead_id = :lead_id
+                   AND event_type IN ("webhook_submission", "webhook_reentry")
+                   AND created_at >= :since
+                 ORDER BY id DESC LIMIT 20'
+            );
+            $recent->execute([
+                'lead_id' => (string) $existingLead['id'],
+                'since' => date('Y-m-d H:i:s', time() - 300),
+            ]);
+            foreach ($recent->fetchAll() as $event) {
+                $metadata = json_decode((string) ($event['metadata'] ?? ''), true);
+                if (is_array($metadata) && ($metadata['submission_hash'] ?? '') === $submissionHash) {
+                    return [
+                        'lead' => $existingLead,
+                        'created' => false,
+                        'reactivated' => false,
+                        'duplicate_reason' => 'landing_submission',
+                    ];
+                }
+            }
+        }
+
+        $db->beginTransaction();
+        try {
+            if (is_array($existingLead)) {
+                $lead = crm_reactivate_lead_from_webhook(
+                    $existingLead,
+                    $payload,
+                    'landing page',
+                    $submissionHash
+                );
+                $created = false;
+            } else {
+                $lead = crm_create_lead($payload);
+                $created = true;
+                crm_record_lead_timeline_event(
+                    (string) $lead['id'],
+                    'webhook_submission',
+                    'Cadastro recebido pela landing page',
+                    'Dados recebidos por webhook.',
+                    'Sistema',
+                    null,
+                    ['submission_hash' => $submissionHash]
+                );
+            }
+            $db->commit();
+
+            return ['lead' => $lead, 'created' => $created, 'reactivated' => !$created];
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
+    } finally {
+        $unlockStmt = $db->prepare('SELECT RELEASE_LOCK(:lock_name)');
+        $unlockStmt->execute(['lock_name' => $lockName]);
+    }
+}
+
+function crm_create_rd_webhook_lead_once(array $payload, string $eventKey, string $contactKey = ''): array
+{
+    if (!preg_match('/^[a-f0-9]{64}$/', $eventKey)) {
+        throw new InvalidArgumentException('Identificador de conversão inválido.');
+    }
+
+    $db = crm_db();
+    $normalizedWhatsapp = crm_normalize_lead_whatsapp((string) ($payload['whatsapp'] ?? ''));
+    $lockName = $normalizedWhatsapp !== ''
+        ? 'crm_lead_whatsapp_' . substr(hash('sha256', $normalizedWhatsapp), 0, 40)
+        : 'crm_rd_webhook_' . substr($contactKey !== '' ? $contactKey : $eventKey, 0, 40);
+    $lockStmt = $db->prepare('SELECT GET_LOCK(:lock_name, 10)');
+    $lockStmt->execute(['lock_name' => $lockName]);
+
+    if ((int) $lockStmt->fetchColumn() !== 1) {
+        throw new RuntimeException('Não foi possível reservar a conversão do RD Station.');
+    }
+
+    try {
+        $existingStmt = $db->prepare('SELECT lead_id FROM rd_webhook_conversions WHERE event_key = :event_key LIMIT 1');
+        $existingStmt->execute(['event_key' => $eventKey]);
+        $existingId = (string) ($existingStmt->fetchColumn() ?: '');
+
+        if ($existingId !== '') {
+            return ['lead' => ['id' => $existingId], 'created' => false, 'duplicate_reason' => 'rd_conversion'];
+        }
+
+        $db->beginTransaction();
+        try {
+            $existingLead = $normalizedWhatsapp !== ''
+                ? crm_find_lead_by_whatsapp($normalizedWhatsapp)
+                : null;
+
+            if ($existingLead === null && $contactKey !== '') {
+                $findByRdContact = $db->prepare(
+                    'SELECT leads.* FROM rd_webhook_conversions AS conversions
+                     JOIN leads ON leads.id = conversions.lead_id
+                     WHERE conversions.contact_key = :contact_key
+                     ORDER BY conversions.created_at DESC LIMIT 1'
+                );
+                $findByRdContact->execute(['contact_key' => $contactKey]);
+                $existingLead = $findByRdContact->fetch() ?: null;
+            }
+
+            if (is_array($existingLead)) {
+                $lead = crm_reactivate_lead_from_webhook($existingLead, $payload, 'RD Station');
+                $created = false;
+                $reactivated = true;
+            } else {
+                $lead = crm_create_lead($payload);
+                $created = true;
+                $reactivated = false;
+            }
+
+            $insert = $db->prepare(
+                'INSERT INTO rd_webhook_conversions (event_key, contact_key, lead_id, created_at)
+                 VALUES (:event_key, :contact_key, :lead_id, :created_at)'
+            );
+            $insert->execute([
+                'event_key' => $eventKey,
+                'contact_key' => $contactKey !== '' ? $contactKey : null,
+                'lead_id' => (string) $lead['id'],
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+            $db->commit();
+
+            return ['lead' => $lead, 'created' => $created, 'reactivated' => $reactivated];
+        } catch (Throwable $error) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            throw $error;
+        }
     } finally {
         $unlockStmt = $db->prepare('SELECT RELEASE_LOCK(:lock_name)');
         $unlockStmt->execute(['lock_name' => $lockName]);
@@ -2446,46 +2764,55 @@ function crm_append_lead_note(string $id, string $note): bool
 
 function crm_lead_has_whatsapp_message_id(array $lead, string $messageId): bool
 {
-    $messageId = trim($messageId);
-
-    if ($messageId === '') {
+    if ($messageId === '' || strlen($messageId) > 255 || preg_match('/[\x00-\x1F\x7F]/', $messageId) === 1) {
         return false;
     }
 
     $notes = (string) ($lead['notes'] ?? '');
-    $lineMarker = 'CRM message ID: ' . $messageId;
-
-    if (preg_match('/(?:^|\R)' . preg_quote($lineMarker, '/') . '(?:\R|$)/u', $notes) === 1) {
+    if (preg_match('/^(?:CRM (?:initial message ID|message ID)|Pilot Status ID):[ \t]*'
+        . preg_quote($messageId, '/') . '[ \t]*\r?$/m', $notes) === 1) {
         return true;
     }
 
-    // Media messages recorded by older CRM versions use the message ID
-    // inside their structured [crm_media] payload.
-    $jsonMarker = json_encode($messageId, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    preg_match_all('/^(\[crm_media\]|CRM message aliases:[ \t]*)([^\r\n]+)/m', $notes, $matches, PREG_SET_ORDER);
+    foreach ($matches as [, $prefix, $json]) {
+        $record = json_decode($json, true);
+        if (!is_array($record)) {
+            continue;
+        }
+        $ids = $prefix === '[crm_media]'
+            ? array_merge([$record['crm_message_id'] ?? ''], (array) ($record['crm_message_id_aliases'] ?? []))
+            : $record;
+        if (in_array($messageId, $ids, true)) {
+            return true;
+        }
+    }
 
-    return is_string($jsonMarker)
-        && str_contains($notes, '"crm_message_id":' . $jsonMarker);
+    return false;
 }
 
 function crm_find_lead_by_pilot_status_message_id(string $messageId): ?array
 {
-    $messageId = trim($messageId);
-
-    if ($messageId === '') {
+    if ($messageId === '' || strlen($messageId) > 255 || preg_match('/[\x00-\x1F\x7F]/', $messageId) === 1) {
         return null;
     }
 
+    $encoded = json_encode($messageId, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    $escapeLike = static fn(string $value): string => '%' . strtr($value, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
     $stmt = crm_db()->prepare(
-        'SELECT *
-        FROM leads
-        WHERE notes LIKE :message_marker
-        ORDER BY updated_at DESC
-        LIMIT 1'
+        "SELECT * FROM leads
+        WHERE notes LIKE :raw ESCAPE '!' OR notes LIKE :encoded ESCAPE '!'
+        ORDER BY updated_at DESC"
     );
-    $stmt->execute(['message_marker' => '%Pilot Status ID: ' . $messageId . '%']);
-    $lead = $stmt->fetch();
+    $stmt->execute(['raw' => $escapeLike($messageId), 'encoded' => $escapeLike($encoded ?: $messageId)]);
 
-    return is_array($lead) ? $lead : null;
+    while ($lead = $stmt->fetch()) {
+        if (crm_lead_has_whatsapp_message_id($lead, $messageId)) {
+            return $lead;
+        }
+    }
+
+    return null;
 }
 
 function crm_update_lead_profile_picture(string $id, string $url): bool

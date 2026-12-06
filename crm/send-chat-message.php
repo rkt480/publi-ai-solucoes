@@ -18,6 +18,7 @@ crm_require_valid_csrf();
 
 $leadId = trim((string) ($_POST['lead_id'] ?? ''));
 $message = trim((string) ($_POST['message'] ?? ''));
+$replyToMessageId = trim((string) ($_POST['reply_to_message_id'] ?? ''));
 $providerFilter = trim((string) ($_POST['provider_filter'] ?? 'all'));
 $currentUser = crm_current_user();
 $senderName = crm_user_label($currentUser);
@@ -44,11 +45,6 @@ if ($message === '' && !$hasMedia) {
     exit;
 }
 
-if ($hasMedia && crm_whatsapp_provider() === 'btzap') {
-    header('Location: ' . $redirect . '&send_error=' . rawurlencode('O envio de mídia pelo BTZap não está disponível. Envie uma mensagem de texto ou selecione outro provedor nas configurações.'));
-    exit;
-}
-
 $lead = crm_find_lead($leadId);
 
 if ($lead === null) {
@@ -56,7 +52,15 @@ if ($lead === null) {
     exit;
 }
 
-if (crm_whatsapp_provider() === 'meta_cloud' && !crm_whatsapp_is_in_24h_window($lead)) {
+if ($replyToMessageId !== '') {
+    $replyIdIsValid = crm_lead_has_whatsapp_message_id($lead, $replyToMessageId);
+    if (!$replyIdIsValid) {
+        header('Location: ' . $redirect . '&send_error=' . rawurlencode('Não foi possível responder à mensagem selecionada. Selecione uma mensagem válida da conversa.'));
+        exit;
+    }
+}
+
+if (!crm_whatsapp_is_in_24h_window($lead)) {
     header('Location: ' . $redirect . '&send_error=' . rawurlencode('A janela de 24 horas está encerrada. Envie um template aprovado pela Meta.'));
     exit;
 }
@@ -225,11 +229,14 @@ if ($hasMedia) {
 }
 
 $result = $hasMedia
-    ? crm_whatsapp_send_media($number, $mediaPath, $mimeType, $mediaType, $messageWithSender, $fileName)
-    : crm_whatsapp_send_text($number, $messageWithSender, false);
+    ? crm_whatsapp_send_media($number, $mediaPath, $mimeType, $mediaType, $messageWithSender, $fileName, $replyToMessageId)
+    : crm_whatsapp_send_text($number, $messageWithSender, $replyToMessageId);
 
 if (($result['ok'] ?? false) === true) {
-    $sentMessageId = crm_whatsapp_response_message_id($result);
+    $sentMessageIds = crm_whatsapp_response_message_ids($result);
+    $sentCorrelationIds = crm_whatsapp_response_correlation_ids($result);
+    $replyIdentifiers = array_values(array_unique(array_merge($sentMessageIds, $sentCorrelationIds)));
+    $sentMessageId = $sentMessageIds[0] ?? '';
     $pilotStatusMessageId = crm_whatsapp_provider() === 'pilot_status' ? $sentMessageId : '';
     $pilotStatusQueued = crm_whatsapp_provider() === 'pilot_status';
     $storedMedia = $hasMedia
@@ -249,8 +256,14 @@ if (($result['ok'] ?? false) === true) {
         error_log('Não foi possível preservar a mídia enviada no histórico do CRM: ' . (string) ($storedMedia['error'] ?? 'erro desconhecido.'));
     }
 
-    if ($sentMessageId !== '' && is_array($mediaForHistory)) {
-        $mediaForHistory['crm_message_id'] = $sentMessageId;
+    if (is_array($mediaForHistory)) {
+        if ($sentMessageId !== '') {
+            $mediaForHistory['crm_message_id'] = $sentMessageId;
+        }
+
+        if (count($replyIdentifiers) > 1 || ($sentMessageId === '' && $replyIdentifiers !== [])) {
+            $mediaForHistory['crm_message_id_aliases'] = $replyIdentifiers;
+        }
     }
 
     $sentDescription = !$hasMedia
@@ -269,6 +282,12 @@ if (($result['ok'] ?? false) === true) {
 
     if ($sentMessageId !== '') {
         $sentDescription .= "\nCRM message ID: " . $sentMessageId;
+    }
+    if (count($replyIdentifiers) > 1 || ($sentMessageId === '' && $replyIdentifiers !== [])) {
+        $sentDescription .= "\nCRM message aliases: " . json_encode($replyIdentifiers, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+    if ($replyToMessageId !== '') {
+        $sentDescription .= crm_whatsapp_reply_context_note(['id' => $replyToMessageId]);
     }
     crm_append_lead_note(
         $leadId,

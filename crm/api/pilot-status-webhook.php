@@ -69,32 +69,43 @@ if (!pilot_status_validate_webhook($body, $payload)) {
     exit;
 }
 
-$outgoingMessages = pilot_status_extract_outgoing_messages($payload);
-$delivery = pilot_status_extract_delivery_event($payload);
+function pilot_status_process_delivery_event(array $delivery): array
+{
+    $messageId = trim((string) ($delivery['id'] ?? ''));
+    $whatsappMessageId = trim((string) ($delivery['whatsapp_id'] ?? ''));
 
-if ($delivery['event'] !== '' && $outgoingMessages === []) {
-    $messageId = (string) $delivery['id'];
-    $lead = $messageId !== '' ? crm_find_lead_by_pilot_status_message_id($messageId) : null;
+    if ($messageId === '') {
+        $messageId = $whatsappMessageId;
+    }
 
-    // Official Meta status payloads identify the message with a WhatsApp
-    // wamid, while the CRM stores Pilot Status' internal message ID. When the
-    // IDs differ, the recipient lets us still update the affected conversation.
+    $correlationId = trim((string) ($delivery['correlation_id'] ?? ''));
+    $lead = null;
+    foreach (array_unique([$messageId, $whatsappMessageId, $correlationId]) as $identifier) {
+        if ($identifier !== '') {
+            $lead = crm_find_lead_by_pilot_status_message_id($identifier);
+            if ($lead !== null) {
+                break;
+            }
+        }
+    }
+
     if ($lead === null && trim((string) ($delivery['destination'] ?? '')) !== '') {
         $lead = crm_find_lead_by_whatsapp((string) $delivery['destination']);
     }
 
     if ($lead === null) {
         pilot_status_log('Evento de entrega sem lead correspondente.', ['delivery' => $delivery]);
-        echo json_encode(['ok' => true, 'processed' => false, 'reason' => 'Mensagem não vinculada ao CRM.']);
-        exit;
+        return ['ok' => true, 'processed' => false, 'reason' => 'Mensagem não vinculada ao CRM.'];
     }
 
-    $notes = (string) ($lead['notes'] ?? '');
     $eventMarker = 'Pilot Status evento: ' . $delivery['event'] . ' | ID: ' . $messageId;
 
-    if (str_contains($notes, $eventMarker)) {
-        echo json_encode(['ok' => true, 'processed' => false, 'duplicate' => true]);
-        exit;
+    if ($whatsappMessageId !== '' && $whatsappMessageId !== $messageId) {
+        $eventMarker .= ' | WhatsApp ID: ' . $whatsappMessageId;
+    }
+
+    if ($correlationId !== '' && $correlationId !== $messageId && $correlationId !== $whatsappMessageId) {
+        $eventMarker .= ' | Correlation ID: ' . $correlationId;
     }
 
     $statusMap = [
@@ -111,14 +122,40 @@ if ($delivery['event'] !== '' && $outgoingMessages === []) {
         'message.failed' => 'Pilot Status confirmou falha na entrega' . ($delivery['error'] !== '' ? ': ' . $delivery['error'] : '.'),
     };
 
-    crm_update_whatsapp_status((string) $lead['id'], $status, $delivery['event'] === 'message.failed' ? $delivery['error'] : null);
-    crm_append_lead_note(
-        (string) $lead['id'],
-        $eventMarker . ' em ' . date('d/m/Y H:i:s') . ":\n" . $statusText
-    );
+    $db = crm_db();
+    $db->beginTransaction();
+    try {
+        $row = $db->prepare('SELECT notes FROM leads WHERE id = :id FOR UPDATE');
+        $row->execute(['id' => $lead['id']]);
+        $notes = $row->fetchColumn();
+        if ($notes === false || str_contains((string) $notes, $eventMarker . ' em ')) {
+            $db->commit();
+            return ['ok' => true, 'processed' => false, 'duplicate' => $notes !== false];
+        }
 
-    echo json_encode(['ok' => true, 'processed' => true, 'lead_id' => $lead['id'], 'status' => $status]);
-    exit;
+        crm_update_whatsapp_status((string) $lead['id'], $status, $delivery['event'] === 'message.failed' ? $delivery['error'] : null);
+        crm_append_lead_note(
+            (string) $lead['id'],
+            $eventMarker . ' em ' . date('d/m/Y H:i:s') . ":\n" . $statusText
+        );
+        $db->commit();
+    } catch (Throwable $error) {
+        $db->rollBack();
+        throw $error;
+    }
+
+    return ['ok' => true, 'processed' => true, 'lead_id' => $lead['id'], 'status' => $status];
+}
+
+$outgoingMessages = pilot_status_extract_outgoing_messages($payload);
+$deliveries = pilot_status_extract_delivery_events($payload);
+
+if ($deliveries !== []) {
+    $deliveryResults = array_map('pilot_status_process_delivery_event', $deliveries);
+    if ($outgoingMessages === []) {
+        echo json_encode(count($deliveryResults) === 1 ? $deliveryResults[0] : ['ok' => true, 'results' => $deliveryResults]);
+        exit;
+    }
 }
 
 $incomingMessages = pilot_status_extract_incoming_messages($payload);
@@ -209,6 +246,9 @@ foreach ($incomingMessages as $incoming) {
     try {
         $leadResult = crm_create_lead_once($leadPayload);
         $lead = $leadResult['lead'];
+        if (($leadResult['created'] ?? false) === true && $mediaUrl === '' && $incomingMessageId !== '') {
+            crm_append_lead_note((string) $lead['id'], 'CRM initial message ID: ' . $incomingMessageId);
+        }
         $followupAutomation = ['stopped' => false, 'cancelled' => 0];
 
         if (($leadResult['created'] ?? false) === false) {
@@ -304,6 +344,9 @@ foreach ($incomingMessages as $incoming) {
         } elseif (($leadResult['created'] ?? false) === false && $message !== '') {
             $followupAutomation = crm_stop_followup_after_incoming_reply((string) $lead['id']);
             $incomingNote = 'Mensagem recebida pela Pilot Status em ' . date('d/m/Y H:i:s') . ":\n" . $message;
+            if ($incomingMessageId !== '') {
+                $incomingNote .= "\nCRM message ID: " . $incomingMessageId;
+            }
             $incomingNote .= crm_whatsapp_reply_context_note($replyContext);
             crm_append_lead_note(
                 (string) $lead['id'],
@@ -374,8 +417,7 @@ foreach ($incomingMessages as $incoming) {
     try {
         $afterHoursReply = crm_whatsapp_send_after_hours_reply(
             $lead,
-            (string) ($incoming['id'] ?? ''),
-            'pilot_status'
+            (string) ($incoming['id'] ?? '')
         );
     } catch (Throwable $error) {
         pilot_status_log('Erro ao enviar resposta automática fora do horário.', [

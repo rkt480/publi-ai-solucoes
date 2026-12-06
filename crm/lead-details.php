@@ -3,10 +3,96 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/lib/auth.php';
+require_once __DIR__ . '/lib/forms.php';
 crm_require_login();
 
 $leadTags = $leadTags ?? crm_decode_lead_tags($lead);
 $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
+$hasVisibleEmail = false;
+$leadFormAnswers = array_values(array_filter(
+  crm_decode_lead_form_answers($lead),
+  static function (mixed $answer) use (&$hasVisibleEmail): bool {
+    if (!is_array($answer)) {
+      return false;
+    }
+
+    $question = (string) ($answer['question'] ?? '');
+    $questionId = (string) ($answer['question_id'] ?? '');
+    $value = trim((string) ($answer['answer'] ?? $answer['value'] ?? ''));
+
+    if ($value === '' || crm_is_technical_lead_answer($questionId, $value)
+      || crm_is_technical_lead_answer($question, $value)) {
+      return false;
+    }
+
+    if (filter_var($value, FILTER_VALIDATE_EMAIL) !== false) {
+      if ($hasVisibleEmail) {
+        return false;
+      }
+      $hasVisibleEmail = true;
+    }
+
+    return true;
+  }
+));
+$leadSubmittedFields = [
+  'Empresa' => trim((string) ($lead['company'] ?? '')),
+  'Segmento' => trim((string) ($lead['segment'] ?? '')),
+  'Como divulga/controla os leads' => trim((string) ($lead['advertises'] ?? '')),
+  'Mensagem ou necessidade' => trim((string) ($lead['message'] ?? '')),
+];
+if ($leadSubmittedFields['Empresa'] === 'Não informado') {
+  $leadSubmittedFields['Empresa'] = '';
+}
+if (strcasecmp($leadSubmittedFields['Segmento'], 'WhatsApp') === 0) {
+  $leadSubmittedFields['Segmento'] = '';
+}
+if (strcasecmp($leadSubmittedFields['Como divulga/controla os leads'], 'whatsapp') === 0) {
+  $leadSubmittedFields['Como divulga/controla os leads'] = '';
+}
+if (strcasecmp($leadSubmittedFields['Como divulga/controla os leads'], 'manual') === 0) {
+  $leadSubmittedFields['Como divulga/controla os leads'] = '';
+}
+$leadSourcePath = (string) ($lead['landing_path'] ?? '');
+$leadSourcePage = (string) ($lead['page'] ?? '');
+$isDirectWhatsappLead = in_array($leadSourcePath, [
+  'crm/api/meta-whatsapp-webhook.php',
+  'crm/api/pilot-status-webhook.php',
+], true) || in_array($leadSourcePage, [
+  'Meta WhatsApp Cloud API',
+  'Meta WhatsApp Business App (Coexistência)',
+  'Pilot Status',
+  'Pilot Status · WhatsApp Business App',
+], true);
+if ($isDirectWhatsappLead) {
+  $leadSubmittedFields['Mensagem ou necessidade'] = '';
+}
+$priorityLeadAnswers = ['interest' => [], 'email' => []];
+$otherLeadAnswers = [];
+foreach ($leadFormAnswers as $answer) {
+  $question = trim((string) ($answer['question'] ?? $answer['question_id'] ?? 'Resposta'));
+  $questionKey = strtolower($question . ' ' . (string) ($answer['question_id'] ?? ''));
+  $value = trim((string) ($answer['answer'] ?? $answer['value'] ?? ''));
+
+  if (str_contains($questionKey, 'interesse') || str_contains($questionKey, 'interest')) {
+    $priorityLeadAnswers['interest'][] = ['question' => $question, 'answer' => $value];
+  } elseif (filter_var($value, FILTER_VALIDATE_EMAIL) !== false) {
+    $priorityLeadAnswers['email'][] = ['question' => $question, 'answer' => $value];
+  } else {
+    $otherLeadAnswers[] = ['question' => $question, 'answer' => $value];
+  }
+}
+$leadDisplayAnswers = array_merge(
+  $priorityLeadAnswers['interest'],
+  $priorityLeadAnswers['email']
+);
+foreach ($leadSubmittedFields as $label => $value) {
+  if ($value !== '') {
+    $leadDisplayAnswers[] = ['question' => $label, 'answer' => $value];
+  }
+}
+$leadDisplayAnswers = array_merge($leadDisplayAnswers, $otherLeadAnswers);
+$hasLeadSubmissionData = count($leadDisplayAnswers) > 0;
 ?>
 <div class="lead-modal-card">
   <header class="lead-modal-header">
@@ -27,7 +113,7 @@ $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
   <div class="lead-modal-body">
     <aside class="lead-modal-tabs" aria-label="Seções do contato">
       <button class="active" type="button" data-lead-tab="dados">Dados do contato</button>
-      <?php if ($canManageSettings): ?>
+      <?php if ($canViewOrigin): ?>
         <button type="button" data-lead-tab="origem">Origem e UTM</button>
       <?php endif; ?>
       <button type="button" data-lead-tab="comercial">Comercial</button>
@@ -69,11 +155,7 @@ $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
               <dd><?= htmlspecialchars(date('d/m/Y H:i', strtotime((string) ($lead['created_at'] ?? 'now')))) ?></dd>
             </div>
             <div class="field-wide">
-              <dt>Mensagem inicial</dt>
-              <dd><?= nl2br(htmlspecialchars(trim((string) ($lead['message'] ?? '')) ?: 'Sem mensagem registrada.')) ?></dd>
-            </div>
-            <div class="field-wide">
-              <dt>Tags</dt>
+              <dt>Etiquetas</dt>
               <dd><?= htmlspecialchars(implode(', ', $visibleLeadTags) ?: 'Nenhuma') ?></dd>
             </div>
           </dl>
@@ -126,9 +208,30 @@ $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
           </div>
         </dl>
         <?php endif; ?>
+
+        <?php if ($hasLeadSubmissionData): ?>
+          <section class="lead-form-answers">
+            <h3>Dados enviados pelo formulário</h3>
+            <dl class="lead-details">
+              <?php foreach ($leadDisplayAnswers as $answer): ?>
+                <?php
+                  $answerQuestion = trim((string) ($answer['question'] ?? 'Resposta'));
+                  $answerValue = trim((string) ($answer['answer'] ?? $answer['value'] ?? ''));
+                  if ($answerValue === '') {
+                      continue;
+                  }
+                ?>
+                <div class="field-wide">
+                  <dt><?= htmlspecialchars($answerQuestion !== '' ? $answerQuestion : 'Resposta') ?></dt>
+                  <dd><?= nl2br(htmlspecialchars($answerValue)) ?></dd>
+                </div>
+              <?php endforeach; ?>
+            </dl>
+          </section>
+        <?php endif; ?>
       </div>
 
-      <?php if ($canManageSettings): ?>
+      <?php if ($canViewOrigin): ?>
       <div class="lead-tab-panel" data-lead-panel="origem" hidden>
         <h3>Origem e UTM</h3>
         <dl class="lead-details">
@@ -176,10 +279,6 @@ $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
               <dd><?= htmlspecialchars(lead_money_input($lead, 'proposal_value') ?: 'Não informado') ?></dd>
             </div>
             <div>
-              <dt>Previsão de fechamento</dt>
-              <dd><?= htmlspecialchars(trim((string) ($lead['expected_close_date'] ?? '')) ?: 'Não informada') ?></dd>
-            </div>
-            <div>
               <dt>Motivo de perda</dt>
               <dd><?= htmlspecialchars(trim((string) ($lead['lost_reason'] ?? '')) ?: 'Não informado') ?></dd>
             </div>
@@ -188,7 +287,7 @@ $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
               <dd><?= nl2br(htmlspecialchars(trim((string) ($lead['commercial_notes'] ?? '')) ?: 'Nenhuma observação.')) ?></dd>
             </div>
             <div class="field-wide">
-              <dt>Tags</dt>
+              <dt>Etiquetas</dt>
               <dd><?= htmlspecialchars(implode(', ', $visibleLeadTags) ?: 'Nenhuma') ?></dd>
             </div>
             <?php if (!empty($lead['whatsapp_error'])): ?>
@@ -228,7 +327,7 @@ $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
           <?php endif; ?>
 
           <section class="commercial-block field-wide">
-            <h3>Valores e previsão</h3>
+            <h3>Valores da proposta</h3>
             <form class="update-form lead-contact-edit" method="post" action="update.php">
               <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
               <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
@@ -236,10 +335,6 @@ $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
               <label>
                 Valor da proposta
                 <input type="text" name="proposal_value" value="<?= htmlspecialchars(lead_money_input($lead, 'proposal_value')) ?>" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" data-currency-input />
-              </label>
-              <label>
-                Previsão de fechamento
-                <input type="date" name="expected_close_date" value="<?= htmlspecialchars((string) ($lead['expected_close_date'] ?? '')) ?>" />
               </label>
               <label class="field-wide">
                 Motivo de perda
@@ -256,8 +351,9 @@ $visibleLeadTags = $visibleLeadTags ?? lead_visible_tags($lead, $leadTags);
               <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($lead['id'] ?? '')) ?>" />
               <input type="hidden" name="status" value="<?= htmlspecialchars($status) ?>" />
               <label>
-                Tags do contato
+                Etiquetas do contato
                 <input type="text" name="tags" value="<?= htmlspecialchars(implode(', ', $leadTags)) ?>" placeholder="proposta, retorno, indicação" data-tags-input />
+                <span class="tag-instructions">Para adicionar novas etiquetas, separe-as por vírgula e clique em Salvar detalhes.</span>
                 <span class="tag-preview" data-tags-preview hidden></span>
               </label>
               <label>

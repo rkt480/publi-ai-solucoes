@@ -7,6 +7,7 @@ require_once __DIR__ . '/lib/settings.php';
 require_once __DIR__ . '/lib/whatsapp.php';
 require_once __DIR__ . '/lib/push.php';
 require_once __DIR__ . '/lib/openai-coach.php';
+require_once __DIR__ . '/lib/lead-webhook-diagnostics.php';
 
 crm_require_admin();
 
@@ -19,29 +20,20 @@ $openAiApiKeyConfigured = trim((string) ($settings['openai_api_key'] ?? '')) !==
 $openAiCoachPrompt = crm_openai_coach_prompt();
 $openAiCoachModel = crm_openai_coach_model();
 $openAiCoachDocuments = crm_openai_coach_documents();
-$whatsappProvider = crm_whatsapp_provider();
 $notificationEmail = crm_notification_email();
 $metaSettings = crm_meta_capi_settings();
 $metaPixelId = $metaSettings['pixel_id'];
 $metaAccessToken = $metaSettings['access_token'];
 $metaAccessTokenConfigured = $metaAccessToken !== '';
 $metaTestEventCode = $metaSettings['test_event_code'];
-$metaWhatsAppSettings = crm_meta_whatsapp_settings();
 $whatsappAfterHoursSettings = crm_whatsapp_after_hours_settings();
 $pilotStatusSettings = crm_pilot_status_settings();
-$btzapConfigured = btzap_is_configured();
 $googleTagManagerId = crm_google_tag_manager_id();
 $googleCalendarSettings = crm_google_calendar_settings();
-$metaWhatsAppConfigured = crm_meta_whatsapp_is_configured();
-$pilotStatusConfigured = crm_pilot_status_is_configured();
-$whatsappConfigured = ($whatsappProvider !== 'meta_cloud' || $metaWhatsAppConfigured)
-    && ($whatsappProvider !== 'pilot_status' || $pilotStatusConfigured)
-    && ($whatsappProvider !== 'btzap' || $btzapConfigured);
+$whatsappConfigured = crm_pilot_status_is_configured();
 $emailConfigured = $notificationEmail !== '';
 $pushConfigured = crm_push_is_configured();
 $metaConfigured = $metaPixelId !== '' && $metaAccessToken !== '';
-$metaWhatsAppVerifyTokenConfigured = $metaWhatsAppSettings['verify_token'] !== '';
-$metaWhatsAppAppSecretConfigured = $metaWhatsAppSettings['app_secret'] !== '';
 $pilotStatusWebhookSecretConfigured = $pilotStatusSettings['webhook_secret'] !== '';
 $gtmConfigured = $googleTagManagerId !== '';
 $googleCalendarConfigured = crm_google_calendar_is_configured();
@@ -49,8 +41,31 @@ $googleCalendarConnected = crm_google_calendar_is_connected();
 $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
 $host = (string) ($_SERVER['HTTP_HOST'] ?? '');
 $scriptDir = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/crm/settings.php'))), '/');
-$metaWhatsAppWebhookUrl = $host !== '' ? ($https ? 'https://' : 'http://') . $host . $scriptDir . '/api/meta-whatsapp-webhook.php' : '';
 $pilotStatusWebhookUrl = $host !== '' ? ($https ? 'https://' : 'http://') . $host . $scriptDir . '/api/pilot-status-webhook.php' : '';
+$leadWebhookToken = trim((string) ($settings['lead_webhook_token'] ?? ''));
+$leadWebhookAttempts = crm_lead_webhook_recent_attempts();
+$leadWebhookDiagnosticsWritable = is_writable(__DIR__ . '/data');
+$leadWebhookUrl = '';
+$configuredAppUrl = trim((string) (crm_config()['app_url'] ?? ''));
+$configuredAppUrlParts = $configuredAppUrl !== '' ? parse_url($configuredAppUrl) : false;
+
+if (
+    is_array($configuredAppUrlParts)
+    && in_array(strtolower((string) ($configuredAppUrlParts['scheme'] ?? '')), ['http', 'https'], true)
+    && trim((string) ($configuredAppUrlParts['host'] ?? '')) !== ''
+) {
+    $leadWebhookBaseUrl = rtrim($configuredAppUrl, '/');
+} elseif ($host !== '' && preg_match('/\\A[a-z0-9.:-]+\\z/i', $host) === 1) {
+    $forwardedProtocol = strtolower(trim((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+    $scheme = $https || $forwardedProtocol === 'https' ? 'https' : 'http';
+    $leadWebhookBaseUrl = $scheme . '://' . $host . $scriptDir;
+} else {
+    $leadWebhookBaseUrl = '';
+}
+
+if ($leadWebhookToken !== '' && $leadWebhookBaseUrl !== '') {
+    $leadWebhookUrl = $leadWebhookBaseUrl . '/api/lead-webhook.php?token=' . rawurlencode($leadWebhookToken);
+}
 $googleCalendarErrorMessages = [
     'missing_config' => 'Informe o Client ID e o Client Secret antes de conectar o Google Agenda.',
     'invalid_state' => 'A conexão com o Google expirou. Tente conectar novamente.',
@@ -64,19 +79,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $settingsSection = (string) ($_POST['settings_section'] ?? '');
 
     if ($settingsSection === 'whatsapp') {
-        unset($settings['whatsapp_number']);
-        $provider = (string) ($_POST['whatsapp_provider'] ?? 'pilot_status');
-        $settings['whatsapp_provider'] = in_array($provider, ['btzap', 'meta_cloud', 'pilot_status'], true) ? $provider : 'pilot_status';
-        $settings['meta_whatsapp_graph_version'] = crm_normalize_meta_graph_version((string) ($_POST['meta_whatsapp_graph_version'] ?? '20.0'));
-        $settings['meta_whatsapp_phone_number_id'] = preg_replace('/\D+/', '', (string) ($_POST['meta_whatsapp_phone_number_id'] ?? '')) ?? '';
-        $settings['meta_whatsapp_business_account_id'] = preg_replace('/\D+/', '', (string) ($_POST['meta_whatsapp_business_account_id'] ?? '')) ?? '';
-        $metaWhatsAppVerifyToken = trim((string) ($_POST['meta_whatsapp_verify_token'] ?? ''));
-
-        if ($metaWhatsAppVerifyToken !== '') {
-            $settings['meta_whatsapp_verify_token'] = $metaWhatsAppVerifyToken;
-        }
-
-        $settings['meta_whatsapp_coex_enabled'] = (($_POST['meta_whatsapp_coex_enabled'] ?? '') === '1');
         $businessStartTime = crm_normalize_whatsapp_business_time(
             (string) ($_POST['whatsapp_business_start_time'] ?? '08:00'),
             '08:00:00'
@@ -103,18 +105,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $settings['pilot_status_webhook_secret'] = $pilotStatusWebhookSecret;
         }
 
-        $metaWhatsAppAccessToken = trim((string) ($_POST['meta_whatsapp_access_token'] ?? ''));
-        $metaWhatsAppAppSecret = trim((string) ($_POST['meta_whatsapp_app_secret'] ?? ''));
         $pilotStatusApiKey = trim((string) ($_POST['pilot_status_api_key'] ?? ''));
-
-        if ($metaWhatsAppAccessToken !== '') {
-            $settings['meta_whatsapp_access_token'] = $metaWhatsAppAccessToken;
-        }
-
-        if ($metaWhatsAppAppSecret !== '') {
-            $settings['meta_whatsapp_app_secret'] = $metaWhatsAppAppSecret;
-        }
-
         if ($pilotStatusApiKey !== '') {
             $settings['pilot_status_api_key'] = $pilotStatusApiKey;
         }
@@ -128,6 +119,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Informe um e-mail válido para receber as notificações.';
         } else {
             $settings['notification_email'] = $normalizedEmail;
+        }
+    }
+
+    if ($settingsSection === 'lead_webhook') {
+        $action = (string) ($_POST['webhook_action'] ?? 'generate');
+
+        if ($action === 'generate' || $action === 'rotate') {
+            try {
+                $settings['lead_webhook_token'] = bin2hex(random_bytes(32));
+            } catch (Throwable $tokenError) {
+                $error = 'Não foi possível gerar o link do webhook. Tente novamente.';
+            }
         }
     }
 
@@ -239,7 +242,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Configurações | CRM</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20261004-publiai-sync-v1" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20261206-crm-port-v1" />
   </head>
   <body class="settings-page">
     <div class="app-shell">
@@ -340,104 +343,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <?= $whatsappConfigured ? 'Configurado' : 'Inativo' ?>
                   </span>
                 </header>
-                <p class="integration-description">Escolha o provedor de envio configurado para as conversas do CRM.</p>
+                <p class="integration-description">Configure o Pilot Status para enviar e receber mensagens no CRM.</p>
 
                 <form class="flow-form" method="post">
                   <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
                   <input type="hidden" name="settings_section" value="whatsapp" />
-                  <label>
-                    Provedor de envio
-                    <select name="whatsapp_provider">
-                      <option value="btzap" <?= $whatsappProvider === 'btzap' ? 'selected' : '' ?>>BTZap / API não oficial</option>
-                      <option value="meta_cloud" <?= $whatsappProvider === 'meta_cloud' ? 'selected' : '' ?>>Meta Cloud API / número oficial</option>
-                      <option value="pilot_status" <?= $whatsappProvider === 'pilot_status' ? 'selected' : '' ?>>Pilot Status / API oficial</option>
-                    </select>
-                  </label>
-                  <?php if ($whatsappProvider === 'btzap' && !$btzapConfigured): ?>
-                    <p class="integration-description">O BTZap está selecionado, mas não está configurado em crm/config.php.</p>
-                  <?php endif; ?>
                   <div class="settings-subgroup">
                     <div>
-                      <p class="integration-kicker">Meta Cloud API</p>
-                      <h3>Número oficial</h3>
+                      <p class="integration-kicker">Automação</p>
+                      <h3>Resposta fora do horário</h3>
                     </div>
-                    <label>
-                      Graph API version
-                      <input type="text" name="meta_whatsapp_graph_version" value="<?= htmlspecialchars($metaWhatsAppSettings['graph_version']) ?>" placeholder="20.0" autocomplete="off" />
-                    </label>
-                    <label>
-                      Phone Number ID
-                      <input type="text" name="meta_whatsapp_phone_number_id" value="<?= htmlspecialchars($metaWhatsAppSettings['phone_number_id']) ?>" placeholder="Ex: 123456789012345" inputmode="numeric" autocomplete="off" />
-                    </label>
-                    <label>
-                      WhatsApp Business Account ID
-                      <input type="text" name="meta_whatsapp_business_account_id" value="<?= htmlspecialchars($metaWhatsAppSettings['business_account_id']) ?>" placeholder="Ex: 123456789012345" inputmode="numeric" autocomplete="off" />
-                    </label>
-                  <label>
-                    Access Token
-                    <input type="password" name="meta_whatsapp_access_token" value="" placeholder="<?= $metaWhatsAppSettings['access_token'] !== '' ? 'Token salvo. Preencha só para trocar.' : 'Cole o token permanente ou temporário' ?>" autocomplete="new-password" />
-                  </label>
-                  <label>
-                    Verify Token do webhook
-                    <input type="password" name="meta_whatsapp_verify_token" value="" placeholder="<?= $metaWhatsAppVerifyTokenConfigured ? 'Token salvo. Preencha só para trocar.' : 'Crie um segredo para validar o webhook' ?>" autocomplete="new-password" />
-                  </label>
-                  <label>
-                    App Secret
-                    <input type="password" name="meta_whatsapp_app_secret" value="" placeholder="<?= $metaWhatsAppAppSecretConfigured ? 'App Secret salvo. Preencha só para trocar.' : 'Obrigatório para validar X-Hub-Signature-256' ?>" autocomplete="new-password" />
-                  </label>
                     <label class="checkbox-field">
-                      <input type="checkbox" name="meta_whatsapp_coex_enabled" value="1" <?= $metaWhatsAppSettings['coex_enabled'] ? 'checked' : '' ?> />
-                      <span>COEX ativo neste número</span>
+                      <input type="checkbox" name="whatsapp_after_hours_enabled" value="1" <?= $whatsappAfterHoursSettings['enabled'] ? 'checked' : '' ?> />
+                      <span>Responder automaticamente fora do horário comercial</span>
                     </label>
-                    <small class="settings-help">Com COEX, assine também o campo <code>smb_message_echoes</code> no webhook da Meta para que as mensagens enviadas pelo aplicativo do celular sejam copiadas para o histórico do CRM.</small>
-                    <?php if ($metaWhatsAppWebhookUrl !== ''): ?>
+                    <div class="access-time-fields">
                       <label>
-                        URL do webhook oficial
-                        <input type="url" value="<?= htmlspecialchars($metaWhatsAppWebhookUrl) ?>" readonly />
+                        Início do atendimento
+                        <input type="time" name="whatsapp_business_start_time" value="<?= htmlspecialchars(substr($whatsappAfterHoursSettings['business_start_time'], 0, 5)) ?>" required />
                       </label>
-                    <?php endif; ?>
-
-                    <div class="settings-subgroup">
-                      <div>
-                        <p class="integration-kicker">Automação</p>
-                        <h3>Resposta fora do horário</h3>
-                      </div>
-                      <label class="checkbox-field">
-                        <input type="checkbox" name="whatsapp_after_hours_enabled" value="1" <?= $whatsappAfterHoursSettings['enabled'] ? 'checked' : '' ?> />
-                        <span>Responder automaticamente fora do horário comercial</span>
-                      </label>
-                      <div class="access-time-fields">
-                        <label>
-                          Início do atendimento
-                          <input type="time" name="whatsapp_business_start_time" value="<?= htmlspecialchars(substr($whatsappAfterHoursSettings['business_start_time'], 0, 5)) ?>" required />
-                        </label>
-                        <label>
-                          Fim do atendimento
-                          <input type="time" name="whatsapp_business_end_time" value="<?= htmlspecialchars(substr($whatsappAfterHoursSettings['business_end_time'], 0, 5)) ?>" required />
-                        </label>
-                      </div>
-                      <div class="access-weekend-fields">
-                        <label class="checkbox-field">
-                          <input type="checkbox" name="whatsapp_business_saturday_enabled" value="1" <?= $whatsappAfterHoursSettings['saturday_enabled'] ? 'checked' : '' ?> />
-                          <span>Atender aos sábados</span>
-                        </label>
-                        <label class="checkbox-field">
-                          <input type="checkbox" name="whatsapp_business_sunday_enabled" value="1" <?= $whatsappAfterHoursSettings['sunday_enabled'] ? 'checked' : '' ?> />
-                          <span>Atender aos domingos</span>
-                        </label>
-                      </div>
                       <label>
-                        Mensagem automática
-                        <textarea name="whatsapp_after_hours_message" rows="4" maxlength="1000" required><?= htmlspecialchars($whatsappAfterHoursSettings['message']) ?></textarea>
+                        Fim do atendimento
+                        <input type="time" name="whatsapp_business_end_time" value="<?= htmlspecialchars(substr($whatsappAfterHoursSettings['business_end_time'], 0, 5)) ?>" required />
                       </label>
-                      <small class="settings-help">A mensagem é enviada somente quando o cliente iniciar ou continuar a conversa fora do horário. Ela é uma resposta de atendimento e fica separada dos templates e da fila de follow-up.</small>
                     </div>
+                    <div class="access-weekend-fields">
+                      <label class="checkbox-field">
+                        <input type="checkbox" name="whatsapp_business_saturday_enabled" value="1" <?= $whatsappAfterHoursSettings['saturday_enabled'] ? 'checked' : '' ?> />
+                        <span>Atender aos sábados</span>
+                      </label>
+                      <label class="checkbox-field">
+                        <input type="checkbox" name="whatsapp_business_sunday_enabled" value="1" <?= $whatsappAfterHoursSettings['sunday_enabled'] ? 'checked' : '' ?> />
+                        <span>Atender aos domingos</span>
+                      </label>
+                    </div>
+                    <label>
+                      Mensagem automática
+                      <textarea name="whatsapp_after_hours_message" rows="4" maxlength="1000" required><?= htmlspecialchars($whatsappAfterHoursSettings['message']) ?></textarea>
+                    </label>
+                    <small class="settings-help">A mensagem é enviada somente quando o cliente iniciar ou continuar a conversa fora do horário. Ela é uma resposta de atendimento e fica separada dos templates e da fila de follow-up.</small>
                   </div>
 
                   <div class="settings-subgroup">
                     <div>
                       <p class="integration-kicker">Pilot Status</p>
-                      <h3>API oficial</h3>
+                      <h3>API não oficial (QR Code)</h3>
                     </div>
                     <label>
                       Base URL
@@ -445,18 +395,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     </label>
                     <label>
                       API key
-                      <input type="password" name="pilot_status_api_key" value="" placeholder="<?= $pilotStatusSettings['api_key'] !== '' ? 'API key salva. Preencha só para trocar.' : 'Cole a chave ps_ do número' ?>" autocomplete="off" />
+                      <input type="password" name="pilot_status_api_key" value="" placeholder="<?= $pilotStatusSettings['api_key'] !== '' ? 'API key salva. Preencha só para trocar.' : 'Cole a chave ps_ do número conectado por QR Code' ?>" autocomplete="new-password" />
                     </label>
                     <label>
-                      Segredo do webhook (opcional)
-                      <input type="password" name="pilot_status_webhook_secret" value="" placeholder="<?= $pilotStatusWebhookSecretConfigured ? 'Segredo salvo. Preencha só para trocar.' : 'Deixe vazio se o Pilot Status não oferecer segredo' ?>" autocomplete="new-password" />
+                      Segredo de assinatura do webhook
+                      <input type="password" name="pilot_status_webhook_secret" value="" placeholder="<?= $pilotStatusWebhookSecretConfigured ? 'Segredo salvo. Preencha só para trocar.' : 'Cole o segredo exibido ao criar ou rotacionar o webhook' ?>" autocomplete="new-password" />
                     </label>
                     <?php if ($pilotStatusWebhookUrl !== ''): ?>
                       <label>
                         URL do webhook Pilot Status
                         <input type="url" value="<?= htmlspecialchars($pilotStatusWebhookUrl) ?>" readonly />
                       </label>
-                      <small class="settings-help">No painel da Pilot Status, cadastre esta URL e habilite os eventos <code>message.sent</code>, <code>message.delivered</code>, <code>message.read</code> e <code>message.failed</code>. O segredo é opcional porque o painel pode não oferecer autenticação do webhook.</small>
+                      <small class="settings-help">Conecte o número por QR Code no Pilot Status, use a base <code>https://pilotstatus.com.br/v1</code> e cadastre esta URL em Webhooks. Assine <code>message.received</code>, <code>message.reply</code>, <code>message.sent</code>, <code>message.delivered</code>, <code>message.read</code> e <code>message.failed</code>. Webhooks novos usam HMAC-SHA256; a API retorna o segredo uma única vez ao criar ou rotacionar o webhook. Cole-o aqui para validar as entregas. Webhooks antigos sem segredo continuam compatíveis até a rotação. O evento <code>message.read</code> depende da confirmação de leitura do contato.</small>
                     <?php endif; ?>
                   </div>
 
@@ -466,6 +416,79 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                   </button>
                 </form>
 
+              </section>
+
+              <section class="automation-card integration-card">
+                <header class="integration-card-header">
+                  <span class="integration-icon" aria-hidden="true">↗</span>
+                  <div>
+                    <p class="integration-kicker">Entrada de leads</p>
+                    <h2>Webhook da landing page</h2>
+                  </div>
+                  <span class="integration-status <?= $leadWebhookUrl !== '' ? 'is-active' : '' ?>">
+                    <?= $leadWebhookUrl !== '' ? 'Configurado' : 'Inativo' ?>
+                  </span>
+                </header>
+                <p class="integration-description">Compartilhe o endpoint com o desenvolvedor da landing page. O servidor do site deve enviar cada cadastro ao CRM por uma requisição POST.</p>
+
+                <?php if ($leadWebhookUrl !== ''): ?>
+                  <div class="flow-form">
+                    <label>
+                      URL do webhook (POST)
+                      <input type="url" data-lead-webhook-url value="<?= htmlspecialchars($leadWebhookUrl, ENT_QUOTES, 'UTF-8') ?>" readonly />
+                    </label>
+                    <button class="secondary-action" type="button" data-copy-lead-webhook>Copiar URL</button>
+                    <button class="secondary-action" type="button" data-test-lead-webhook>Testar endpoint</button>
+                    <small class="settings-help" data-test-lead-webhook-result aria-live="polite">O teste verifica a URL sem criar um lead.</small>
+                    <small class="settings-help">Trate este link como uma senha. Envie-o apenas ao desenvolvedor responsável e faça a chamada pelo servidor da landing page, sem expor a URL no navegador.</small>
+                    <div class="settings-subgroup">
+                      <strong>Campos aceitos</strong>
+                      <small class="settings-help">A mesma URL pode ser usada em várias landing pages; não precisa gerar um link por campanha. No formato direto, envie JSON com <code>name</code> e <code>whatsapp</code> (ou <code>telefone</code>/<code>celular</code>). Também aceita os dois formatos do RD Station Marketing: o atual, com <code>contact</code>, e o formato clássico da tela de integrações, com <code>leads[0]</code>, <code>custom_fields</code> e <code>last_conversion</code>. Uma nova inscrição, seja do RD ou de uma landing page, atualiza o contato com o mesmo WhatsApp, registra o retorno no histórico e move o card para Novo. Reenvios da mesma conversão do RD não repetem a movimentação; reenvios idênticos da landing page em até cinco minutos também são ignorados. Celular não é obrigatório quando o contato do RD tem e-mail. Respostas personalizadas ficam nos dados do lead. O formato clássico permite aproveitar origem, mídia e campanha em <code>conversion_origin</code>; o formato atual informa a origem em <code>contact.funnel.origin</code>. Para atribuir UTMs individuais em uma landing page própria, ela deve capturá-las e incluí-las no POST. O CRM também extrai UTMs de uma URL completa em <code>page</code> ou <code>landing_path</code>. Aceita empresa, mensagem e campos agrupados em <code>lead</code>, <code>data</code>, <code>contact</code> ou <code>fields</code>.</small>
+                      <pre class="settings-help" data-lead-webhook-example><?= htmlspecialchars("{\n  \"name\": \"João da Silva\",\n  \"email\": \"joao@empresa.com.br\",\n  \"celular\": \"11999999999\",\n  \"page\": \"Landing page - Consultoria\",\n  \"landing_path\": \"/consultoria\",\n  \"answers\": {\n    \"interesse\": \"Quero uma landing page\",\n    \"prazo\": \"Nos próximos 30 dias\"\n  },\n  \"utm_source\": \"google\",\n  \"utm_medium\": \"cpc\",\n  \"utm_campaign\": \"consultoria-2026\",\n  \"utm_content\": \"video-a\",\n  \"utm_term\": \"crm\"\n}", ENT_QUOTES, 'UTF-8') ?></pre>
+                    </div>
+                  </div>
+                <?php else: ?>
+                  <p class="settings-help">Gere uma URL segura para compartilhar com o desenvolvedor. O link antigo deixa de funcionar quando você gerar outro.</p>
+                <?php endif; ?>
+
+                <form class="flow-form" method="post">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="lead_webhook" />
+                  <input type="hidden" name="webhook_action" value="<?= $leadWebhookUrl !== '' ? 'rotate' : 'generate' ?>" />
+                  <button class="integration-save" type="submit">
+                    <span aria-hidden="true">↻</span>
+                    <?= $leadWebhookUrl !== '' ? 'Gerar novo link' : 'Gerar link do webhook' ?>
+                  </button>
+                </form>
+                <div class="settings-subgroup">
+                  <strong>Últimas tentativas do webhook</strong>
+                  <small class="settings-help">Depois de clicar em “Verificar” no RD Station, atualize esta página. Os horários abaixo estão em UTC. Este histórico mostra apenas método, formato e resultado; não guarda o link, token ou dados do lead.</small>
+                  <?php if (!$leadWebhookDiagnosticsWritable): ?>
+                    <small class="settings-help">O diretório crm/data precisa ter permissão de escrita para registrar as tentativas.</small>
+                  <?php endif; ?>
+                  <?php if ($leadWebhookAttempts === []): ?>
+                    <small class="settings-help">Nenhuma requisição chegou ao arquivo do webhook desde a publicação deste diagnóstico.</small>
+                  <?php else: ?>
+                    <div class="settings-help" style="overflow-x:auto">
+                      <table style="width:100%;text-align:left;border-spacing:10px 6px">
+                        <thead><tr><th>Horário</th><th>ID</th><th>Etapa</th><th>HTTP</th><th>Método</th><th>Formato</th><th>Resultado</th></tr></thead>
+                        <tbody>
+                          <?php foreach ($leadWebhookAttempts as $attempt): ?>
+                            <tr>
+                              <td><?= htmlspecialchars((string) ($attempt['at'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                              <td><?= htmlspecialchars((string) ($attempt['request_id'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                              <td><?= htmlspecialchars((string) ($attempt['phase'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                              <td><?= htmlspecialchars((string) ($attempt['status'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                              <td><?= htmlspecialchars((string) ($attempt['method'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                              <td><?= htmlspecialchars((string) ($attempt['content_type'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                              <td><?= htmlspecialchars((string) ($attempt['result'] ?? ''), ENT_QUOTES, 'UTF-8') ?></td>
+                            </tr>
+                          <?php endforeach; ?>
+                        </tbody>
+                      </table>
+                    </div>
+                  <?php endif; ?>
+                </div>
               </section>
 
               <section class="automation-card integration-card">
@@ -741,6 +764,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         </main>
       </div>
     </div>
-    <script src="./assets/crm-navigation.js?v=20261004-publiai-sync-v1st-navigation-v3"></script>
+    <script src="./assets/crm-navigation.js?v=20260812-fast-navigation-v3"></script>
+    <script>
+      document.querySelector('[data-copy-lead-webhook]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const input = document.querySelector('[data-lead-webhook-url]');
+        if (!input) return;
+
+        try {
+          await navigator.clipboard.writeText(input.value);
+          button.textContent = 'URL copiada';
+        } catch (error) {
+          input.focus();
+          input.select();
+          document.execCommand('copy');
+          button.textContent = 'URL copiada';
+        }
+
+        window.setTimeout(() => { button.textContent = 'Copiar URL'; }, 1800);
+      });
+
+      document.querySelector('[data-test-lead-webhook]')?.addEventListener('click', async (event) => {
+        const button = event.currentTarget;
+        const url = document.querySelector('[data-lead-webhook-url]')?.value;
+        const result = document.querySelector('[data-test-lead-webhook-result]');
+        if (!url || !result) return;
+
+        button.disabled = true;
+        result.textContent = 'Enviando verificação sem dados de lead...';
+        try {
+          const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ event_type: 'WEBHOOK.CONVERTED', entity_type: 'CONTACT' }),
+            cache: 'no-store',
+          });
+          const body = await response.json();
+          result.textContent = `HTTP ${response.status} — ${body.message || body.error || (body.ok ? 'Endpoint respondeu.' : 'Resposta inesperada.')}`;
+        } catch (error) {
+          result.textContent = 'Não foi possível alcançar o endpoint pelo navegador. Confira a URL e o certificado HTTPS.';
+        } finally {
+          button.disabled = false;
+        }
+      });
+    </script>
   </body>
 </html>

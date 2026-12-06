@@ -6,6 +6,7 @@ require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 require_once __DIR__ . '/lib/settings.php';
 require_once __DIR__ . '/lib/forms.php';
+require_once __DIR__ . '/lib/lead-filters.php';
 
 crm_require_login();
 
@@ -36,87 +37,22 @@ foreach ($kanbanColumns as $column) {
 }
 
 $availableTags = crm_read_available_tags($leads);
-$filterQuery = trim((string) ($_GET['q'] ?? ''));
-$filterStatus = trim((string) ($_GET['status'] ?? ''));
-$filterTag = trim((string) ($_GET['tag'] ?? ''));
-$filterSeller = trim((string) ($_GET['seller'] ?? ''));
-$filterSellerId = null;
-$filterUnassigned = false;
-
-if ($filterSeller === 'unassigned') {
-    $filterUnassigned = true;
-} elseif (preg_match('/^\d+$/', $filterSeller) === 1 && (int) $filterSeller > 0) {
-    $filterSellerId = (int) $filterSeller;
-} else {
-    $filterSeller = '';
-}
-
-$normalizeFilterDate = static function (string $value): string {
-    $value = trim($value);
-
-    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
-        return '';
-    }
-
-    [$year, $month, $day] = array_map('intval', explode('-', $value));
-
-    return checkdate($month, $day, $year) ? $value : '';
-};
-$filterDateFrom = $normalizeFilterDate((string) ($_GET['date_from'] ?? ''));
-$filterDateTo = $normalizeFilterDate((string) ($_GET['date_to'] ?? ''));
-$filteredLeads = array_values(array_filter($leads, function (array $lead) use ($filterQuery, $filterStatus, $filterTag, $filterSellerId, $filterUnassigned, $filterDateFrom, $filterDateTo): bool {
-    $createdDate = substr(trim((string) ($lead['created_at'] ?? '')), 0, 10);
-
-    if ($filterDateFrom !== '' && ($createdDate === '' || $createdDate < $filterDateFrom)) {
-        return false;
-    }
-
-    if ($filterDateTo !== '' && ($createdDate === '' || $createdDate > $filterDateTo)) {
-        return false;
-    }
-
-    if ($filterStatus !== '' && (string) ($lead['status'] ?? '') !== $filterStatus) {
-        return false;
-    }
-
-    if ($filterSellerId !== null && (int) ($lead['assigned_user_id'] ?? 0) !== $filterSellerId) {
-        return false;
-    }
-
-    if ($filterUnassigned && (int) ($lead['assigned_user_id'] ?? 0) !== 0) {
-        return false;
-    }
-
-    if ($filterTag !== '') {
-        $tagKeys = array_map(
-            static fn(string $tag): string => function_exists('mb_strtolower') ? mb_strtolower($tag, 'UTF-8') : strtolower($tag),
-            crm_decode_lead_tags($lead)
-        );
-        $filterTagKey = function_exists('mb_strtolower') ? mb_strtolower($filterTag, 'UTF-8') : strtolower($filterTag);
-
-        if (!in_array($filterTagKey, $tagKeys, true)) {
-            return false;
-        }
-    }
-
-    if ($filterQuery === '') {
-        return true;
-    }
-
-    $haystack = implode(' ', [
-        $lead['name'] ?? '',
-        $lead['whatsapp'] ?? '',
-        $lead['cpf'] ?? '',
-        $lead['message'] ?? '',
-        $lead['notes'] ?? '',
-        implode(' ', crm_decode_lead_tags($lead)),
-    ]);
-    $haystack = function_exists('mb_strtolower') ? mb_strtolower($haystack, 'UTF-8') : strtolower($haystack);
-    $needle = function_exists('mb_strtolower') ? mb_strtolower($filterQuery, 'UTF-8') : strtolower($filterQuery);
-
-    return str_contains($haystack, $needle);
-}));
-$filtersActive = $filterQuery !== '' || $filterStatus !== '' || $filterTag !== '' || $filterSeller !== '' || $filterDateFrom !== '' || $filterDateTo !== '';
+$availableOrigins = crm_available_lead_origins($leads);
+$filters = crm_normalize_lead_filters($_GET, $leads, $statusLabels, $canManageSales);
+$filterQuery = $filters['q'];
+$filterStatus = $filters['status'];
+$filterTag = $filters['tag'];
+$filterOrigin = $filters['origin'];
+$filterSeller = $filters['seller'];
+$filterSellerId = $filterSeller !== '' && $filterSeller !== 'unassigned' ? (int) $filterSeller : null;
+$filterUnassigned = $filterSeller === 'unassigned';
+$filterDateFrom = $filters['date_from'];
+$filterDateTo = $filters['date_to'];
+$filteredLeads = crm_filter_leads($leads, $filters);
+$filtersActive = count(array_filter($filters, static fn(string $value): bool => $value !== '')) > 0;
+$exportParams = array_filter($filters, static fn(string $value): bool => $value !== '');
+$exportUrl = 'export.php' . ($exportParams !== [] ? '?' . http_build_query($exportParams) : '');
+$originWithoutSource = '__without_origin__';
 $leadsByStatus = array_fill_keys(array_keys($statusLabels), []);
 
 foreach ($filteredLeads as $lead) {
@@ -141,7 +77,7 @@ foreach ($filteredLeads as $lead) {
     <title>CRM Publi AI Soluções</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="./assets/icon-180.png" />
-    <link rel="stylesheet" href="./assets/crm.css?v=20261004-publiai-sync-v1" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20261206-crm-port-v1" />
   </head>
   <body class="leads-page" data-crm-read-only="<?= $isAgency ? 'true' : 'false' ?>">
     <div class="app-shell">
@@ -190,6 +126,7 @@ foreach ($filteredLeads as $lead) {
       </aside>
 
       <div class="workspace">
+        <?php if (!$isAgency): ?>
         <header class="topbar">
           <nav class="topbar-nav" aria-label="Áreas do CRM">
             <a class="active" href="index.php">Contatos</a>
@@ -204,6 +141,7 @@ foreach ($filteredLeads as $lead) {
             <?php endif; ?>
           </nav>
         </header>
+        <?php endif; ?>
 
         <header class="app-header">
           <div>
@@ -220,7 +158,7 @@ foreach ($filteredLeads as $lead) {
             <button type="button" class="<?= $filtersActive ? 'is-active' : '' ?>" data-open-dialog="filters">Filtrar</button>
             <?php if ($canManageSettings): ?>
               <button type="button" data-open-dialog="kanban">Editar kanban</button>
-              <a href="export.php">Exportar CSV</a>
+              <a href="<?= htmlspecialchars($exportUrl, ENT_QUOTES, 'UTF-8') ?>">Exportar CSV</a>
             <?php endif; ?>
           </nav>
         </header>
@@ -330,7 +268,7 @@ foreach ($filteredLeads as $lead) {
           <form class="utility-form" method="get" action="index.php">
             <label class="field-wide">
               Buscar
-              <input type="search" name="q" value="<?= htmlspecialchars($filterQuery) ?>" placeholder="Nome, CPF, telefone, tag ou observação" />
+              <input type="search" name="q" value="<?= htmlspecialchars($filterQuery) ?>" placeholder="Nome, CPF, telefone, etiqueta ou observação" />
             </label>
             <label>
               Data inicial
@@ -350,7 +288,7 @@ foreach ($filteredLeads as $lead) {
               </select>
             </label>
             <label>
-              Tag
+              Etiquetas
               <select name="tag">
                 <option value="">Todas</option>
                 <?php foreach ($availableTags as $tag): ?>
@@ -370,6 +308,16 @@ foreach ($filteredLeads as $lead) {
                 </select>
               </label>
             <?php endif; ?>
+            <label>
+              Origem
+              <select name="origin">
+                <option value="">Todas</option>
+                <?php foreach ($availableOrigins as $key => $origin): ?>
+                  <option value="<?= htmlspecialchars((string) $key) ?>" <?= $filterOrigin === $key ? 'selected' : '' ?>><?= htmlspecialchars($origin) ?></option>
+                <?php endforeach; ?>
+                <option value="<?= $originWithoutSource ?>" <?= $filterOrigin === $originWithoutSource ? 'selected' : '' ?>>Sem origem</option>
+              </select>
+            </label>
             <div class="form-actions field-wide">
               <button type="submit">Aplicar filtro</button>
               <a class="secondary-action" href="index.php">Limpar</a>
@@ -442,19 +390,19 @@ foreach ($filteredLeads as $lead) {
       <section class="metrics">
         <article>
           <span>Total</span>
-          <strong data-dashboard-metric="total"><?= count($leads) ?></strong>
+          <strong data-dashboard-metric="total"><?= count($filteredLeads) ?></strong>
         </article>
         <article>
           <span>Novos</span>
-          <strong data-dashboard-metric="new"><?= count(array_filter($leads, fn(array $lead): bool => ($lead['status'] ?? '') === 'novo')) ?></strong>
+          <strong data-dashboard-metric="new"><?= count(array_filter($filteredLeads, fn(array $lead): bool => ($lead['status'] ?? '') === 'novo')) ?></strong>
         </article>
         <article>
           <span>Em contato</span>
-          <strong data-dashboard-metric="contact"><?= count(array_filter($leads, fn(array $lead): bool => in_array(($lead['status'] ?? ''), ['contatado', 'proposta'], true))) ?></strong>
+          <strong data-dashboard-metric="contact"><?= count(array_filter($filteredLeads, fn(array $lead): bool => in_array(($lead['status'] ?? ''), ['contatado', 'proposta'], true))) ?></strong>
         </article>
         <article>
           <span>Fechados</span>
-          <strong data-dashboard-metric="closed"><?= count(array_filter($leads, fn(array $lead): bool => ($lead['status'] ?? '') === 'fechado')) ?></strong>
+          <strong data-dashboard-metric="closed"><?= count(array_filter($filteredLeads, fn(array $lead): bool => ($lead['status'] ?? '') === 'fechado')) ?></strong>
         </article>
       </section>
 
@@ -472,7 +420,7 @@ foreach ($filteredLeads as $lead) {
         <?php if (!$isAgency): ?>
           <p class="mobile-kanban-hint">Toque e segure um lead para arrastá-lo para outra etapa.</p>
         <?php endif; ?>
-        <section class="kanban-board" aria-label="Funil comercial em Kanban" style="grid-template-columns: repeat(<?= max(1, count($statusLabels)) ?>, minmax(285px, 1fr));">
+        <section id="kanban-board" class="kanban-board" aria-label="Funil comercial em Kanban" style="grid-template-columns: repeat(<?= max(1, count($statusLabels)) ?>, minmax(285px, 1fr));">
           <?php foreach ($statusLabels as $status => $label): ?>
             <section class="kanban-column" data-status="<?= htmlspecialchars($status) ?>">
               <header class="kanban-column-header">
@@ -548,11 +496,25 @@ foreach ($filteredLeads as $lead) {
             </section>
           <?php endforeach; ?>
         </section>
+        <div class="kanban-scrollbar" data-kanban-scrollbar hidden aria-label="Navegação horizontal do funil">
+          <div
+            class="kanban-scroll-track"
+            data-kanban-scroll-track
+            role="scrollbar"
+            aria-label="Rolar colunas do funil"
+            aria-controls="kanban-board"
+            aria-orientation="horizontal"
+            aria-valuemin="0"
+            aria-valuemax="0"
+            aria-valuenow="0"
+            tabindex="0"
+          ><span class="kanban-scroll-thumb" data-kanban-scroll-thumb></span></div>
+        </div>
       <?php endif; ?>
     </main>
       </div>
     </div>
-    <script src="./assets/crm.js?v=20261004-publiai-sync-v1"></script>
-    <script src="./assets/crm-navigation.js?v=20261004-publiai-sync-v1st-navigation-v3"></script>
+    <script src="./assets/crm.js?v=20261206-crm-port-v1"></script>
+    <script src="./assets/crm-navigation.js?v=20260812-fast-navigation-v3"></script>
   </body>
 </html>

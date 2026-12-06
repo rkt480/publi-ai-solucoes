@@ -2,14 +2,7 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/lib/auth.php';
+http_response_code(410);
+header('Content-Type: application/json; charset=utf-8');
 
-crm_require_login();
-
-$provider = trim((string) ($_GET['provider'] ?? ''));
-$query = in_array($provider, ['meta_cloud', 'pilot_status'], true)
-    ? '?provider=' . rawurlencode($provider)
-    : '';
-
-header('Location: whatsapp-templates.php' . $query, true, 302);
-exit;
+echo json_encode(['ok' => false, 'error' => 'O WhatsApp deste CRM usa o Pilot Status.'], JSON_UNESCAPED_UNICODE);

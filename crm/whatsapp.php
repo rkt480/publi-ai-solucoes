@@ -33,10 +33,6 @@ $fragmentLead = $isWaConversationFragment && $requestedLeadId !== ''
     ? crm_find_lead($requestedLeadId)
     : null;
 $leads = is_array($fragmentLead) ? [$fragmentLead] : crm_read_lead_summaries();
-$provider = crm_whatsapp_provider();
-$providerLabel = crm_whatsapp_provider_label($provider);
-$metaConfigured = crm_meta_whatsapp_is_configured();
-$btzapConfigured = btzap_is_configured();
 $pilotStatusConfigured = crm_pilot_status_is_configured();
 $followupFlows = crm_read_followup_flows(true);
 $googleCalendarConnected = crm_google_calendar_is_connected();
@@ -57,12 +53,6 @@ if (!in_array($providerFilter, ['all', 'btzap', 'meta_cloud', 'pilot_status'], t
     $providerFilter = 'all';
 }
 
-$https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-$host = (string) ($_SERVER['HTTP_HOST'] ?? '');
-$scriptDir = rtrim(str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/crm/whatsapp.php'))), '/');
-$baseUrl = $host !== '' ? ($https ? 'https://' : 'http://') . $host . $scriptDir : '';
-$metaWebhookUrl = $baseUrl !== '' ? $baseUrl . '/api/meta-whatsapp-webhook.php' : 'api/meta-whatsapp-webhook.php';
-$pilotStatusWebhookUrl = $baseUrl !== '' ? $baseUrl . '/api/pilot-status-webhook.php' : 'api/pilot-status-webhook.php';
 
 function whatsapp_page_provider_for_lead(array $lead): string
 {
@@ -93,7 +83,7 @@ function whatsapp_page_provider_label(string $provider): string
     return match ($provider) {
         'btzap' => 'BTZap / API não oficial',
         'meta_cloud' => 'API oficial',
-        'pilot_status' => 'Pilot Status oficial',
+        'pilot_status' => 'Pilot Status · QR Code',
         default => 'CRM',
     };
 }
@@ -251,6 +241,7 @@ function whatsapp_page_clean_sent_message_text(string $text): string
     $text = preg_replace('/\R?Status inicial: aceito pela Pilot Status; aguardando confirmação de entrega\.\R?/iu', "\n", $text) ?? $text;
     $text = preg_replace('/\R?Status: aceito pela API\.\R?/iu', "\n", $text) ?? $text;
     $text = preg_replace('/\R?Pilot Status ID:\s*[^\r\n]+/iu', '', $text) ?? $text;
+    $text = preg_replace('/^CRM message aliases:[^\r\n]*(?:\r?\n|$)/m', '', $text) ?? $text;
     $text = preg_replace('/\R?CRM message ID:\s*[^\r\n]+/iu', '', $text) ?? $text;
     $text = preg_replace('/\R?CRM gatilho de horário:\s*[^\r\n]+/iu', '', $text) ?? $text;
 
@@ -314,11 +305,22 @@ function whatsapp_page_outgoing_history_minute_keys(array $blocks): array
 
 function whatsapp_page_message_id_from_text(string $text): string
 {
-    if (preg_match('/(?:CRM message ID|Pilot Status ID):\s*([^\r\n]+)/iu', $text, $match) !== 1) {
+    if (preg_match('/^(?:CRM message ID|Pilot Status ID):[ \t]*([^\r\n]+)/mi', $text, $match) !== 1) {
         return '';
     }
 
     return trim((string) $match[1]);
+}
+
+function whatsapp_page_message_aliases_from_text(string $block): array
+{
+    if (preg_match('/^CRM message aliases:[ \t]*(\[[^\r\n]*\])\r?$/m', $block, $match) !== 1) {
+        return [];
+    }
+
+    $aliases = json_decode($match[1], true);
+
+    return is_array($aliases) ? array_values(array_filter($aliases, 'is_string')) : [];
 }
 
 function whatsapp_page_delivery_label(array $lead, string $messageId, string $block = ''): string
@@ -326,15 +328,20 @@ function whatsapp_page_delivery_label(array $lead, string $messageId, string $bl
     $notes = (string) ($lead['notes'] ?? '');
     $messageId = trim($messageId);
 
-    if ($messageId !== '') {
+    $ids = array_filter(array_merge([$messageId], whatsapp_page_message_aliases_from_text($block)));
+    if ($ids !== []) {
         foreach ([
             'message.failed' => 'Falhou',
             'message.read' => 'Lida',
             'message.delivered' => 'Entregue',
             'message.sent' => 'Enviada',
         ] as $event => $label) {
-            if (str_contains($notes, 'Pilot Status evento: ' . $event . ' | ID: ' . $messageId)) {
-                return $label;
+            foreach ($ids as $id) {
+                if (preg_match('/^Pilot Status evento: ' . preg_quote($event, '/')
+                    . ' \|[^\r\n]*?(?:\| )?(?:WhatsApp ID|Correlation ID|ID): '
+                    . preg_quote($id, '/') . '(?= \|| em )/m', $notes) === 1) {
+                    return $label;
+                }
             }
         }
     }
@@ -403,7 +410,7 @@ function whatsapp_page_extract_reply_context_from_text(string &$text): array
 
     $normalized = [];
 
-    foreach (['id', 'text', 'type', 'url'] as $key) {
+    foreach (['id', 'correlation_id', 'text', 'type', 'url'] as $key) {
         $value = trim((string) ($context[$key] ?? ''));
 
         if ($value !== '') {
@@ -418,14 +425,29 @@ function whatsapp_page_message_id_candidates(array $message): array
 {
     $ids = [];
     $media = is_array($message['media'] ?? null) ? $message['media'] : [];
-
-    foreach ([
+    $candidates = [
         $message['message_id'] ?? '',
         $message['crm_message_id'] ?? '',
         $media['crm_message_id'] ?? '',
         $media['message_id'] ?? '',
         $media['id'] ?? '',
-    ] as $candidate) {
+    ];
+
+    foreach ([$message['message_id_aliases'] ?? [], $media['crm_message_id_aliases'] ?? []] as $aliases) {
+        if (!is_array($aliases)) {
+            continue;
+        }
+
+        foreach ($aliases as $alias) {
+            $candidates[] = $alias;
+        }
+    }
+
+    foreach ($candidates as $candidate) {
+        if (!is_scalar($candidate)) {
+            continue;
+        }
+
         $candidate = trim((string) $candidate);
 
         if ($candidate !== '' && !in_array($candidate, $ids, true)) {
@@ -514,27 +536,32 @@ function whatsapp_page_attach_reply_contexts(array &$messages): void
         $quoted = null;
         $replyId = trim((string) ($replyContext['id'] ?? ''));
 
-        foreach (whatsapp_page_message_id_variants($replyId) as $replyIdVariant) {
-            if (isset($messagesById[$replyIdVariant])) {
-                $quoted = $messagesById[$replyIdVariant];
-                break;
+        $replyIds = array_filter([
+            $replyId,
+            trim((string) ($replyContext['correlation_id'] ?? '')),
+        ], static fn(string $candidate): bool => $candidate !== '');
+
+        foreach ($replyIds as $candidateReplyId) {
+            foreach (whatsapp_page_message_id_variants($candidateReplyId) as $replyIdVariant) {
+                if (isset($messagesById[$replyIdVariant])) {
+                    $quoted = $messagesById[$replyIdVariant];
+                    break 2;
+                }
             }
         }
 
         if (!is_array($quoted)) {
             $replyType = whatsapp_page_normalize_media_type((string) ($replyContext['type'] ?? ''));
             $replyText = strtolower(trim((string) ($replyContext['text'] ?? '')));
-            $nearestOutgoing = null;
+            $replyUrl = trim((string) ($replyContext['url'] ?? ''));
+            $matches = [];
+            $bestScore = 0;
 
             for ($candidateIndex = $messageIndex - 1; $candidateIndex >= 0; $candidateIndex--) {
                 $candidate = $messages[$candidateIndex] ?? [];
 
                 if (!is_array($candidate) || ($candidate['direction'] ?? '') !== 'outgoing') {
                     continue;
-                }
-
-                if (!is_array($nearestOutgoing)) {
-                    $nearestOutgoing = $candidate;
                 }
 
                 $candidateMedia = is_array($candidate['media'] ?? null) ? $candidate['media'] : [];
@@ -551,18 +578,23 @@ function whatsapp_page_attach_reply_contexts(array &$messages): void
                     $typeMatches = $replyType !== '' && $candidateType === $replyType;
                 }
 
-                if ($textMatches || $typeMatches) {
-                    $quoted = $candidate;
-                    break;
-                }
+                $candidateUrl = trim((string) ($candidateMedia['url'] ?? ''));
+                $urlMatches = $replyUrl !== '' && $candidateUrl !== '' && $replyUrl === $candidateUrl;
+                $score = $urlMatches ? 3 : ($textMatches ? 2 : ($typeMatches ? 1 : 0));
 
+                if ($score > $bestScore) {
+                    $bestScore = $score;
+                    $matches = [$candidate];
+                } elseif ($score > 0 && $score === $bestScore) {
+                    $matches[] = $candidate;
+                }
             }
 
-            // Some provider payloads expose a quoted ID that differs from the
-            // ID saved in the CRM. The nearest outgoing message is the best
-            // available match when the provider omits the quoted snapshot.
-            if (!is_array($quoted) && is_array($nearestOutgoing)) {
-                $quoted = $nearestOutgoing;
+            // A media-type-only match cannot distinguish two consecutive
+            // images (or other repeated media types). Only attach a quote
+            // when the provider data identifies a single outgoing message.
+            if (!is_array($quoted) && count($matches) === 1) {
+                $quoted = $matches[0];
             }
         }
 
@@ -866,6 +898,8 @@ function whatsapp_page_messages_for_lead(array $lead): array
     $messages = [];
     $initialMessage = trim((string) ($lead['message'] ?? ''));
     $initialReplyContext = whatsapp_page_extract_reply_context_from_text($initialMessage);
+    $initialMessageId = preg_match('/^CRM initial message ID:\s*([^\r\n]+)/mi', (string) ($lead['notes'] ?? ''), $initialIdMatch) === 1
+        ? trim((string) $initialIdMatch[1]) : '';
 
     if ($initialMessage !== '') {
         $messages[] = [
@@ -875,10 +909,12 @@ function whatsapp_page_messages_for_lead(array $lead): array
             'text' => $initialMessage,
             'label' => 'Mensagem recebida',
             'reply_context' => $initialReplyContext,
+            'message_id' => $initialMessageId,
         ];
     }
 
     $notes = trim((string) ($lead['notes'] ?? ''));
+    $replyMessageIdAliasesById = [];
 
     if ($notes !== '') {
         $noteBlocks = whatsapp_page_note_blocks($notes);
@@ -887,7 +923,33 @@ function whatsapp_page_messages_for_lead(array $lead): array
         foreach ($noteBlocks as $block) {
             $block = trim($block);
 
+            if (preg_match('/^Pilot Status evento: [^\r\n]*?\|\s*ID:\s*([^\s|]+)(?:\s*\|\s*WhatsApp ID:\s*([^\s|]+))?(?:\s*\|\s*Correlation ID:\s*([^\s|]+))?/iu', $block, $eventMatch) === 1) {
+                $internalId = trim((string) ($eventMatch[1] ?? ''));
+                $aliasIds = array_filter([
+                    trim((string) ($eventMatch[2] ?? '')),
+                    trim((string) ($eventMatch[3] ?? '')),
+                ], static fn(string $alias): bool => $alias !== '');
+
+                if ($internalId !== '' && $aliasIds !== []) {
+                    foreach (whatsapp_page_message_id_variants($internalId) as $internalIdVariant) {
+                        if (!isset($replyMessageIdAliasesById[$internalIdVariant])) {
+                            $replyMessageIdAliasesById[$internalIdVariant] = [];
+                        }
+
+                        foreach ($aliasIds as $aliasId) {
+                            if ($aliasId !== $internalId && !in_array($aliasId, $replyMessageIdAliasesById[$internalIdVariant], true)) {
+                                $replyMessageIdAliasesById[$internalIdVariant][] = $aliasId;
+                            }
+                        }
+                    }
+                }
+            }
+
             if ($block === '') {
+                continue;
+            }
+
+            if (str_starts_with($block, 'CRM initial message ID:')) {
                 continue;
             }
 
@@ -910,6 +972,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
             if (preg_match('/^Mensagem recebida pela Meta Cloud API em ([0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}(?::[0-9]{2})?):\R(.+)$/su', $block, $match) === 1) {
                 $incomingText = trim((string) $match[2]);
                 $replyContext = whatsapp_page_extract_reply_context_from_text($incomingText);
+                $incomingText = trim((string) (preg_replace('/(?:\R)?CRM message ID:\s*[^\r\n]+/iu', '', $incomingText) ?? $incomingText));
                 $messages[] = [
                     'direction' => 'incoming',
                     'provider' => 'meta_cloud',
@@ -917,6 +980,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
                     'text' => $incomingText,
                     'label' => 'Recebida',
                     'reply_context' => $replyContext,
+                    'message_id' => $blockMessageId,
                 ];
                 continue;
             }
@@ -924,6 +988,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
             if (preg_match('/^Mensagem recebida pela Pilot Status em ([0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}(?::[0-9]{2})?):\R(.+)$/su', $block, $match) === 1) {
                 $incomingText = trim((string) $match[2]);
                 $replyContext = whatsapp_page_extract_reply_context_from_text($incomingText);
+                $incomingText = trim((string) (preg_replace('/(?:\R)?CRM message ID:\s*[^\r\n]+/iu', '', $incomingText) ?? $incomingText));
                 $messages[] = [
                     'direction' => 'incoming',
                     'provider' => 'pilot_status',
@@ -931,6 +996,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
                     'text' => $incomingText,
                     'label' => 'Recebida',
                     'reply_context' => $replyContext,
+                    'message_id' => $blockMessageId,
                 ];
                 continue;
             }
@@ -946,6 +1012,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
                         'at' => whatsapp_page_parse_br_datetime((string) $match[1]),
                         'text' => $caption !== '' ? $caption : whatsapp_page_media_label($media),
                         'label' => 'Recebida',
+                        'message_id' => trim((string) ($media['crm_message_id'] ?? '')),
                     ];
 
                     if (is_array($media['reply_context'] ?? null)) {
@@ -966,7 +1033,9 @@ function whatsapp_page_messages_for_lead(array $lead): array
 
                 if (is_array($media) && whatsapp_page_media_url((string) ($media['url'] ?? '')) !== '') {
                     $sentProviderLabel = strtolower((string) $match[1]);
-                    $caption = whatsapp_page_clean_sent_message_text(trim((string) ($match[4] ?? '')));
+                    $rawCaption = trim((string) ($match[4] ?? ''));
+                    $replyContext = whatsapp_page_extract_reply_context_from_text($rawCaption);
+                    $caption = whatsapp_page_clean_sent_message_text($rawCaption);
                     $messages[] = [
                         'direction' => 'outgoing',
                         'provider' => whatsapp_page_message_provider($sentProviderLabel),
@@ -974,15 +1043,43 @@ function whatsapp_page_messages_for_lead(array $lead): array
                         'text' => $caption !== '' ? $caption : whatsapp_page_sent_media_label($media),
                         'media' => $media,
                         'label' => whatsapp_page_delivery_label($lead, $blockMessageId, $block),
+                        'message_id_aliases' => whatsapp_page_message_aliases_from_text($block),
                         'message_id' => $blockMessageId !== ''
                             ? $blockMessageId
                             : trim((string) ($media['crm_message_id'] ?? ($media['message_id'] ?? ''))),
+                        'reply_context' => $replyContext,
                     ];
                     continue;
                 }
             }
 
             if (preg_match('/^(?:Mensagem|Mídia) enviada (?:via|pelo) (.+) em ([0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}(?::[0-9]{2})?):\R(.+)$/su', $block, $match) === 1) {
+                $sentProviderLabel = strtolower((string) $match[1]);
+                $rawSentText = trim((string) $match[3]);
+                $replyContext = whatsapp_page_extract_reply_context_from_text($rawSentText);
+                $sentText = whatsapp_page_clean_sent_message_text($rawSentText);
+                $sentMessage = [
+                    'direction' => 'outgoing',
+                    'provider' => whatsapp_page_message_provider($sentProviderLabel),
+                    'at' => whatsapp_page_parse_br_datetime((string) $match[2]),
+                    'text' => $sentText,
+                    'label' => whatsapp_page_delivery_label($lead, $blockMessageId, $block),
+                    'message_id_aliases' => whatsapp_page_message_aliases_from_text($block),
+                    'message_id' => $blockMessageId,
+                    'reply_context' => $replyContext,
+                ];
+
+                $sentMediaType = whatsapp_page_infer_media_type_from_text($sentText);
+
+                if ($sentMediaType !== '') {
+                    $sentMessage['media'] = ['type' => $sentMediaType];
+                }
+
+                $messages[] = $sentMessage;
+                continue;
+            }
+
+            if (preg_match('/^Resposta automática fora do horário enviada via (.+?) em ([0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}(?::[0-9]{2})?):\R(.+)$/su', $block, $match) === 1) {
                 $sentProviderLabel = strtolower((string) $match[1]);
                 $sentText = whatsapp_page_clean_sent_message_text(trim((string) $match[3]));
                 $sentMessage = [
@@ -991,6 +1088,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
                     'at' => whatsapp_page_parse_br_datetime((string) $match[2]),
                     'text' => $sentText,
                     'label' => whatsapp_page_delivery_label($lead, $blockMessageId, $block),
+                    'message_id_aliases' => whatsapp_page_message_aliases_from_text($block),
                     'message_id' => $blockMessageId,
                 ];
 
@@ -1157,6 +1255,31 @@ function whatsapp_page_messages_for_lead(array $lead): array
     }
     unset($message);
 
+    foreach ($messages as &$message) {
+        if (($message['direction'] ?? '') !== 'outgoing') {
+            continue;
+        }
+
+        $aliases = is_array($message['message_id_aliases'] ?? null)
+            ? $message['message_id_aliases']
+            : [];
+
+        foreach (whatsapp_page_message_id_candidates($message) as $messageId) {
+            foreach (whatsapp_page_message_id_variants($messageId) as $messageIdVariant) {
+                foreach ($replyMessageIdAliasesById[$messageIdVariant] ?? [] as $alias) {
+                    if (!in_array($alias, $aliases, true)) {
+                        $aliases[] = $alias;
+                    }
+                }
+            }
+        }
+
+        if ($aliases !== []) {
+            $message['message_id_aliases'] = $aliases;
+        }
+    }
+    unset($message);
+
     whatsapp_page_attach_reply_contexts($messages);
 
     foreach ($messages as $sequence => &$message) {
@@ -1245,12 +1368,6 @@ function whatsapp_page_lead_feed_version(array $leads): string
 
 $conversations = [];
 $conversationGroups = [];
-$providerCounts = [
-    'all' => 0,
-    'btzap' => 0,
-    'meta_cloud' => 0,
-    'pilot_status' => 0,
-];
 $requestedLead = is_array($fragmentLead) ? $fragmentLead : null;
 $requestedConversationKey = '';
 
@@ -1366,12 +1483,6 @@ foreach ($conversationGroups as $whatsapp => $conversation) {
         unset($conversation['messages']);
     }
 
-    $providerCounts['all']++;
-
-    if (isset($providerCounts[(string) $conversation['provider']])) {
-        $providerCounts[(string) $conversation['provider']]++;
-    }
-
     if ($providerFilter !== 'all' && (string) $conversation['provider'] !== $providerFilter) {
         continue;
     }
@@ -1416,7 +1527,6 @@ if (!$isAgency && is_array($activeConversation) && $currentUserId > 0) {
     );
 }
 
-$activeProvider = is_array($activeConversation) ? (string) $activeConversation['provider'] : $provider;
 $leadFeedVersion = whatsapp_page_lead_feed_version($leads);
 $whatsappTemplates = $isAgency ? [] : crm_read_whatsapp_templates(true);
 $hasApprovedWhatsAppTemplate = false;
@@ -1429,7 +1539,7 @@ foreach ($whatsappTemplates as $template) {
 }
 
 $wa24hOpen = is_array($activeLead) && crm_whatsapp_is_in_24h_window($activeLead);
-$waComposerEnabled = $wa24hOpen || ($provider === 'btzap' && $btzapConfigured);
+$waComposerEnabled = $wa24hOpen;
 $waWindowLabel = is_array($activeLead) ? crm_whatsapp_window_label($activeLead) : '';
 $waTemplateData = [];
 
@@ -1465,7 +1575,7 @@ if ($isWaConversationFragment) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="csrf-token" content="<?= htmlspecialchars($csrfToken) ?>" />
     <title>WhatsApp | Publi AI Soluções</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20261004-publiai-sync-v1" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20261206-crm-port-v1" />
   </head>
   <body class="whatsapp-page whatsapp-crm-page" data-wa-initial-view="<?= is_array($activeLead) ? 'thread' : 'inbox' ?>" data-wa-mobile-view="<?= is_array($activeLead) ? 'thread' : 'inbox' ?>" data-wa-active-lead-id="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" data-wa-incoming-signature="<?= htmlspecialchars(is_array($activeLead) ? crm_whatsapp_incoming_signature($activeLead) : '') ?>" data-wa-lead-feed-version="<?= htmlspecialchars($leadFeedVersion) ?>">
     <main class="wa-web-shell" aria-label="Atendimento WhatsApp do CRM">
@@ -1533,14 +1643,6 @@ if ($isWaConversationFragment) {
           <h1>WhatsApp</h1>
         </header>
 
-        <nav class="wa-provider-filters" aria-label="Filtrar conversas por provedor">
-          <?php foreach (['all' => 'Todas', 'btzap' => 'BTZap', 'meta_cloud' => 'Meta', 'pilot_status' => 'Pilot Status'] as $filterValue => $filterLabel): ?>
-            <a class="<?= $providerFilter === $filterValue ? 'is-active' : '' ?>" href="whatsapp.php?provider=<?= rawurlencode($filterValue) ?>"<?= $providerFilter === $filterValue ? ' aria-current="page"' : '' ?>>
-              <?= htmlspecialchars($filterLabel) ?> <span><?= (int) ($providerCounts[$filterValue] ?? 0) ?></span>
-            </a>
-          <?php endforeach; ?>
-        </nav>
-
         <?php if ($sent): ?>
           <div class="wa-toast success">Solicitação de envio aceita. Aguardando confirmação do WhatsApp.</div>
         <?php endif; ?>
@@ -1585,7 +1687,8 @@ if ($isWaConversationFragment) {
               data-wa-lead-id="<?= htmlspecialchars($leadId) ?>"
               data-wa-last-key="<?= htmlspecialchars(hash('sha256', (string) ($conversation['last_message_key'] ?? ''))) ?>"
               data-wa-last-direction="<?= htmlspecialchars((string) ($conversation['last_direction'] ?? '')) ?>"
-              data-search="<?= htmlspecialchars(strtolower($leadName . ' ' . (string) ($lead['whatsapp'] ?? '') . ' ' . (string) $conversation['preview'])) ?>"
+              data-search="<?= htmlspecialchars($leadName . ' ' . (string) $conversation['preview']) ?>"
+              data-phone="<?= htmlspecialchars((string) ($lead['whatsapp'] ?? '')) ?>"
             >
               <?= whatsapp_page_avatar_markup($lead) ?>
               <span class="wa-chat-summary">
@@ -1603,401 +1706,7 @@ if ($isWaConversationFragment) {
         </div>
       </aside>
 
-      <section class="wa-thread" aria-label="Conversa selecionada">
-        <?php if (!is_array($activeLead)): ?>
-          <div class="wa-no-thread">
-            <h2>Selecione uma conversa</h2>
-            <p>Quando uma mensagem chegar pelo webhook, a conversa aparece nesta tela.</p>
-          </div>
-        <?php else: ?>
-          <header class="wa-thread-header">
-            <button class="wa-mobile-thread-back" type="button" data-wa-mobile-back hidden aria-label="Voltar para conversas" title="Voltar para conversas">
-              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" aria-hidden="true">
-                <path d="m15 5-7 7 7 7" />
-              </svg>
-            </button>
-            <?= whatsapp_page_avatar_markup($activeLead, 'large') ?>
-            <div>
-              <h2><?= htmlspecialchars((string) ($activeLead['name'] ?? 'Contato WhatsApp')) ?></h2>
-              <p><?= htmlspecialchars(crm_normalize_lead_whatsapp((string) ($activeLead['whatsapp'] ?? ''))) ?></p>
-            </div>
-          </header>
-
-          <?php if ((string) ($activeLead['whatsapp_status'] ?? '') === 'falhou' && trim((string) ($activeLead['whatsapp_error'] ?? '')) !== ''): ?>
-            <div class="wa-toast"><?= htmlspecialchars(whatsapp_page_friendly_failure_message((string) $activeLead['whatsapp_error'])) ?></div>
-          <?php endif; ?>
-
-          <div class="wa-message-surface">
-            <div class="wa-day-chip">Histórico do CRM</div>
-
-            <?php if (count($activeMessages) === 0): ?>
-              <div class="wa-message wa-message-note">
-                <p>Este contato ainda não tem mensagens registradas. Envie uma mensagem para iniciar o histórico.</p>
-              </div>
-            <?php endif; ?>
-
-            <?php foreach ($activeMessages as $message): ?>
-              <?php
-                $messageMediaType = is_array($message['media'] ?? null) ? (string) ($message['media']['type'] ?? '') : '';
-                $messageMediaType = in_array($messageMediaType, ['image', 'sticker', 'audio', 'video', 'document'], true) ? $messageMediaType : 'file';
-                $messageDomId = whatsapp_page_message_dom_id($message);
-              ?>
-              <article<?= $messageDomId !== '' ? ' id="' . htmlspecialchars($messageDomId, ENT_QUOTES, 'UTF-8') . '"' : '' ?> class="wa-message wa-message-<?= htmlspecialchars((string) $message['direction']) ?>">
-                <?php if (is_array($message['reply_to'] ?? null)): ?>
-                  <?= whatsapp_page_quoted_message_markup($message['reply_to']) ?>
-                <?php endif; ?>
-                <?php if (is_array($message['media'] ?? null)): ?>
-                  <div class="wa-message-media wa-message-media-<?= htmlspecialchars($messageMediaType) ?>"><?= whatsapp_page_received_media_markup($message['media']) ?></div>
-                <?php endif; ?>
-                <?php if (trim((string) $message['text']) !== ''): ?>
-                  <p><?= nl2br(htmlspecialchars((string) $message['text'])) ?></p>
-                <?php endif; ?>
-                <footer>
-                  <span><?= htmlspecialchars((string) $message['label']) ?></span>
-                  <time><?= htmlspecialchars(whatsapp_page_time_label((string) $message['at'])) ?></time>
-                </footer>
-              </article>
-            <?php endforeach; ?>
-          </div>
-
-          <div class="wa-thread-bottom">
-            <div class="wa-window-banner <?= $isAgency ? '' : ($waComposerEnabled ? 'is-open' : 'is-closed') ?>">
-              <span class="wa-window-icon"><?= $isAgency ? 'i' : ($waComposerEnabled ? '✓' : '!') ?></span>
-              <div><strong><?= $isAgency ? 'Visualização somente para consulta' : ($provider === 'btzap' ? ($btzapConfigured ? 'BTZap pronto para enviar' : 'BTZap não configurado') : ($wa24hOpen ? 'Resposta livre liberada' : 'Janela de 24 horas encerrada')) ?></strong><span><?= $isAgency ? 'Este perfil não pode enviar mensagens.' : ($provider === 'btzap' ? ($btzapConfigured ? 'Este provedor envia mensagens de texto.' : 'Configure o BTZap em crm/config.php.') : htmlspecialchars($waWindowLabel)) ?></span></div>
-            </div>
-
-            <?php if (!$isAgency): ?>
-            <?php if (!$wa24hOpen && $provider !== 'btzap'): ?>
-              <section class="wa-template-picker" data-wa-template-picker>
-                <div class="wa-template-picker-heading"><div><p class="eyebrow"><?= $provider === 'pilot_status' ? 'Pilot Status' : 'API oficial' ?></p><strong>Enviar template aprovado</strong></div><span><?= $provider === 'pilot_status' ? 'Pilot' : 'Meta' ?></span></div>
-                <form method="post" action="send-whatsapp-template.php" data-wa-template-form>
-                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
-                  <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-                  <input type="hidden" name="provider_filter" value="<?= htmlspecialchars($providerFilter) ?>" />
-                  <div class="wa-template-picker-row"><select name="template_id" data-wa-template-select required><option value="">Selecione um template</option><?php foreach ($whatsappTemplates as $template): $isApproved = crm_whatsapp_template_is_sendable($template); ?><option value="<?= (int) $template['id'] ?>" <?= !$isApproved ? 'disabled' : '' ?>><?= htmlspecialchars((string) $template['name']) ?> · <?= htmlspecialchars(whatsapp_template_status_label_for_conversation($template)) ?></option><?php endforeach; ?></select><button type="submit" data-wa-template-send disabled>Enviar template</button></div>
-                  <div class="wa-template-variable-fields" data-wa-template-fields hidden></div>
-                  <p class="wa-template-preview" data-wa-template-preview hidden></p>
-                </form>
-                <?php if (!$pilotStatusConfigured && $provider === 'pilot_status'): ?><small class="wa-template-picker-note">Configure a API key do Pilot Status antes de enviar templates.</small><?php elseif ($provider !== 'meta_cloud' && $provider !== 'pilot_status'): ?><small class="wa-template-picker-note">Selecione um provedor de WhatsApp nas configurações.</small><?php elseif (count($whatsappTemplates) === 0): ?><small class="wa-template-picker-note">Nenhum template cadastrado. <a href="whatsapp-templates.php">Criar template</a></small><?php elseif (!$hasApprovedWhatsAppTemplate): ?><small class="wa-template-picker-note">Seus templates ainda precisam ser aprovados pela Meta ou sincronizados com o Pilot Status.</small><?php endif; ?>
-              </section>
-            <?php endif; ?>
-
-            <form class="wa-composer <?= $waComposerEnabled ? '' : 'is-locked' ?>" method="post" action="send-chat-message.php" enctype="multipart/form-data" data-wa-composer <?= $waComposerEnabled ? '' : 'aria-disabled="true"' ?> <?= $waComposerEnabled ? '' : 'hidden' ?>>
-            <div class="wa-composer-tools">
-              <?php if ($provider !== 'btzap'): ?>
-              <label class="wa-tool-button" for="wa-media-input" title="Anexar imagem, áudio, vídeo ou documento" data-wa-attach aria-label="Anexar imagem, áudio, vídeo ou documento" tabindex="0">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 5v14M5 12h14" />
-                </svg>
-              </label>
-              <button class="wa-tool-button" type="button" title="Inserir emoji" data-wa-emoji aria-label="Inserir emoji">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="8.5" />
-                  <path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01" />
-                </svg>
-              </button>
-              <div class="wa-emoji-menu" data-wa-emoji-menu hidden>
-                <button type="button" data-wa-emoji-value="😀">😀</button>
-                <button type="button" data-wa-emoji-value="😂">😂</button>
-                <button type="button" data-wa-emoji-value="😍">😍</button>
-                <button type="button" data-wa-emoji-value="👍">👍</button>
-                <button type="button" data-wa-emoji-value="❤️">❤️</button>
-                <button type="button" data-wa-emoji-value="🙏">🙏</button>
-              </div>
-              <input id="wa-media-input" class="wa-media-input" type="file" name="media" accept="image/jpeg,image/png,image/webp,image/gif,audio/*,video/*,application/pdf,application/msword,application/rtf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain,.mp4,.m4v,.3gp,.3g2,.mov,.webm,.mkv,.avi,.wmv,.flv,.mpeg,.mpg,.ogv,.m2ts,.mts,.ts,.vob,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt" data-wa-media hidden />
-              <input class="wa-video-input" type="file" accept="video/*,.mp4,.m4v,.3gp,.3g2,.mov,.webm,.mkv,.avi,.wmv,.flv,.mpeg,.mpg,.ogv,.m2ts,.mts,.ts,.vob" capture="environment" data-wa-video-media hidden />
-              <?php else: ?>
-                <span class="wa-provider-note">BTZap envia somente texto.</span>
-              <?php endif; ?>
-            </div>
-            <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
-            <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-            <input type="hidden" name="provider_filter" value="<?= htmlspecialchars($providerFilter) ?>" />
-            <div class="wa-composer-main">
-              <div class="wa-media-preview" data-wa-preview hidden></div>
-              <div class="wa-recording-preview" data-wa-recording-preview hidden aria-live="polite">
-                <button class="wa-recording-discard" type="button" title="Descartar gravação" aria-label="Descartar gravação" data-wa-record-discard>
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M7.5 7l.7 12h7.6l.7-12M10 11v4M14 11v4" /></svg>
-                </button>
-                <span class="wa-recording-dot" aria-hidden="true"></span>
-                <time data-wa-recording-time>0:00</time>
-                <span class="wa-recording-wave" data-wa-recording-wave aria-hidden="true"></span>
-                <span class="wa-recording-label">Gravando</span>
-              </div>
-              <textarea name="message" rows="1" maxlength="2000" placeholder="Digite uma mensagem" data-wa-message></textarea>
-            </div>
-            <?php if ($provider !== 'btzap'): ?>
-            <button class="wa-record-button" type="button" title="Gravar áudio" data-wa-record aria-label="Gravar áudio">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 0 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z" />
-                <path d="M19 11a7 7 0 0 1-14 0M12 18v3M8.5 21h7" />
-              </svg>
-            </button>
-            <?php endif; ?>
-            <button class="wa-send-button" type="submit" title="Enviar mensagem" aria-label="Enviar mensagem">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="m4 4 16 8-16 8 3-8-3-8Z" />
-                <path d="M7 12h13" />
-              </svg>
-            </button>
-            </form>
-            <?php endif; ?>
-          </div>
-        <?php endif; ?>
-      </section>
-
-      <aside class="wa-lead-panel" aria-label="Informações e recursos do lead">
-        <?php if (!is_array($activeLead)): ?>
-          <section class="wa-lead-panel-empty">
-            <h2>Lead</h2>
-            <p>Selecione uma conversa para visualizar os dados comerciais.</p>
-          </section>
-        <?php else: ?>
-          <?php $activeLeadTags = crm_decode_lead_tags($activeLead); ?>
-          <?php $activeLeadReturnUrl = 'whatsapp.php?provider=' . rawurlencode($providerFilter) . '&lead=' . rawurlencode((string) ($activeLead['id'] ?? '')); ?>
-          <section class="wa-lead-profile">
-            <?= whatsapp_page_avatar_markup($activeLead, 'large') ?>
-            <div>
-              <p class="eyebrow">Lead em atendimento</p>
-              <h2><?= htmlspecialchars((string) ($activeLead['name'] ?? 'Contato WhatsApp')) ?></h2>
-            </div>
-          </section>
-
-    <section class="wa-lead-block">
-      <h3>Informações</h3>
-            <dl class="wa-lead-details">
-              <div>
-                <dt>WhatsApp</dt>
-                <dd><?= htmlspecialchars(crm_normalize_lead_whatsapp((string) ($activeLead['whatsapp'] ?? ''))) ?></dd>
-              </div>
-              <div>
-                <dt>CPF</dt>
-                <dd><?= htmlspecialchars(crm_format_cpf((string) ($activeLead['cpf'] ?? '')) ?: 'Não informado') ?></dd>
-              </div>
-              <div>
-                <dt>Vendedor</dt>
-                <dd><?= htmlspecialchars(trim((string) ($activeLead['assigned_user_name'] ?? '')) !== '' ? (string) $activeLead['assigned_user_name'] : 'Sem vendedor') ?></dd>
-              </div>
-              <?php if ($canManageSettings): ?>
-                <div>
-                  <dt>Origem</dt>
-                  <dd><?= htmlspecialchars(whatsapp_page_origin_summary($activeLead)) ?></dd>
-                </div>
-              <?php endif; ?>
-              <div>
-                <dt>Recebido em</dt>
-                <dd><?= htmlspecialchars(date('d/m/Y H:i', strtotime((string) ($activeLead['created_at'] ?? 'now')))) ?></dd>
-              </div>
-              <div>
-                <dt>Status WhatsApp</dt>
-                <dd><?= htmlspecialchars(whatsapp_page_whatsapp_status($activeLead)) ?></dd>
-              </div>
-      </dl>
-    </section>
-
-    <?php if (!$isAgency): ?>
-    <section class="wa-lead-block">
-      <div class="coach-panel" data-coach-panel data-lead-id="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>">
-        <div class="coach-panel-heading">
-          <div>
-            <p class="eyebrow">Orientação comercial</p>
-            <h3>Coach de vendas</h3>
-          </div>
-          <button type="button" class="integration-save" data-coach-analyze data-no-lead-toggle>✦ Analisar</button>
-        </div>
-        <p class="coach-status" data-coach-status role="status"></p>
-        <div data-coach-content>
-          <?php $coachAnalysis = $activeCoachAnalysis; require __DIR__ . '/partials/coach-analysis.php'; ?>
-        </div>
-      </div>
-    </section>
-    <?php endif; ?>
-
-          <?php if ($isAgency): ?>
-            <section class="wa-lead-block">
-              <h3>Informações comerciais</h3>
-              <dl class="wa-lead-details">
-                <div>
-                  <dt>Valor da proposta</dt>
-                  <dd><?= htmlspecialchars(whatsapp_page_money_input($activeLead, 'proposal_value') ?: 'Não informado') ?></dd>
-                </div>
-                <div>
-                  <dt>Previsão de fechamento</dt>
-                  <dd><?= htmlspecialchars(trim((string) ($activeLead['expected_close_date'] ?? '')) ?: 'Não informada') ?></dd>
-                </div>
-                <div>
-                  <dt>Motivo de perda</dt>
-                  <dd><?= htmlspecialchars(trim((string) ($activeLead['lost_reason'] ?? '')) ?: 'Não informado') ?></dd>
-                </div>
-                <div>
-                  <dt>Tags</dt>
-                  <dd><?= htmlspecialchars(implode(', ', $activeLeadTags) ?: 'Nenhuma') ?></dd>
-                </div>
-                <div class="field-wide">
-                  <dt>Observações do vendedor</dt>
-                  <dd><?= nl2br(htmlspecialchars(trim((string) ($activeLead['commercial_notes'] ?? '')) ?: 'Nenhuma observação.')) ?></dd>
-                </div>
-              </dl>
-            </section>
-          <?php else: ?>
-          <section class="wa-lead-block">
-            <h3>Dados do contato</h3>
-            <form class="wa-side-form" method="post" action="update.php">
-              <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
-              <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-              <input type="hidden" name="status" value="<?= htmlspecialchars((string) ($activeLead['status'] ?? 'novo')) ?>" />
-              <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
-              <label>
-                Nome do contato
-                <input type="text" name="name" value="<?= htmlspecialchars((string) ($activeLead['name'] ?? '')) ?>" autocomplete="name" required />
-              </label>
-              <label>
-                WhatsApp
-                <input type="tel" name="whatsapp" value="<?= htmlspecialchars((string) ($activeLead['whatsapp'] ?? '')) ?>" autocomplete="tel" placeholder="55DDDNUMERO" />
-              </label>
-              <label>
-                CPF do cliente
-                <input type="text" name="cpf" value="<?= htmlspecialchars(crm_format_cpf((string) ($activeLead['cpf'] ?? ''))) ?>" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00" maxlength="14" data-cpf-input />
-              </label>
-              <button type="submit">Salvar contato</button>
-            </form>
-          </section>
-
-          <section class="wa-lead-block">
-            <h3>Valores e previsão</h3>
-            <form class="wa-side-form" method="post" action="update.php">
-              <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
-              <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-              <input type="hidden" name="status" value="<?= htmlspecialchars((string) ($activeLead['status'] ?? 'novo')) ?>" />
-              <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
-              <label>
-                Valor da proposta
-                <input type="text" name="proposal_value" value="<?= htmlspecialchars(whatsapp_page_money_input($activeLead, 'proposal_value')) ?>" inputmode="numeric" autocomplete="off" placeholder="R$ 0,00" data-currency-input />
-              </label>
-              <label>
-                Previsão de fechamento
-                <input type="date" name="expected_close_date" value="<?= htmlspecialchars((string) ($activeLead['expected_close_date'] ?? '')) ?>" />
-              </label>
-              <button type="submit">Salvar proposta</button>
-            </form>
-          </section>
-
-          <section class="wa-lead-block">
-            <h3>Tags e observações do vendedor</h3>
-            <form class="wa-side-form" method="post" action="update.php">
-              <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
-              <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-              <input type="hidden" name="status" value="<?= htmlspecialchars((string) ($activeLead['status'] ?? 'novo')) ?>" />
-              <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
-              <div class="tag-field">
-                <span class="tag-preview" data-tags-preview <?= count($activeLeadTags) === 0 ? 'hidden' : '' ?>>
-                  <?php foreach ($activeLeadTags as $tag): ?>
-                    <span>
-                      <?= htmlspecialchars($tag) ?>
-                      <button type="submit" name="remove_tag" value="<?= htmlspecialchars($tag) ?>" class="tag-preview-remove" data-wa-tag-remove="<?= htmlspecialchars($tag) ?>" title="Remover tag <?= htmlspecialchars($tag) ?>" aria-label="Remover tag <?= htmlspecialchars($tag) ?>">×</button>
-                    </span>
-                  <?php endforeach; ?>
-                </span>
-                <label>
-                  Tags
-                  <input type="text" name="tags" value="<?= htmlspecialchars(implode(', ', $activeLeadTags)) ?>" placeholder="quente, proposta, retorno" data-tags-input />
-                </label>
-              </div>
-              <button type="submit">Salvar tags</button>
-            </form>
-            <form class="wa-side-form" method="post" action="update.php">
-              <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
-              <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-              <input type="hidden" name="status" value="<?= htmlspecialchars((string) ($activeLead['status'] ?? 'novo')) ?>" />
-              <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
-              <label>
-                Observações do vendedor
-                <textarea name="commercial_notes" rows="4" placeholder="Resumo, objeções, próximos passos..."><?= htmlspecialchars((string) ($activeLead['commercial_notes'] ?? '')) ?></textarea>
-              </label>
-              <button type="submit">Salvar observações</button>
-            </form>
-          </section>
-
-          <section class="wa-lead-block">
-            <h3>Follow-up</h3>
-            <form class="wa-side-form" method="post" action="assign-followup.php">
-              <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
-              <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-              <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
-              <label>
-                Fluxo de follow-up
-                <select name="flow_id" required>
-                  <option value="">Selecione</option>
-                  <?php foreach ($followupFlows as $flow): ?>
-                    <option value="<?= (int) $flow['id'] ?>" <?= ((int) ($activeLead['followup_flow_id'] ?? 0) === (int) $flow['id']) ? 'selected' : '' ?>>
-                      <?= htmlspecialchars((string) $flow['name']) ?>
-                    </option>
-                  <?php endforeach; ?>
-                </select>
-              </label>
-              <button type="submit">Aplicar</button>
-            </form>
-          </section>
-
-          <section class="wa-lead-block">
-            <h3>Agendamento</h3>
-            <?php if (!$googleCalendarConnected): ?>
-              <p class="wa-side-note">Google Agenda ainda não conectado.</p>
-              <?php if ($canManageSettings): ?>
-                <a class="secondary-action" href="settings.php">Configurar agenda</a>
-              <?php endif; ?>
-            <?php else: ?>
-              <form class="wa-side-form" method="post" action="schedule-lead.php">
-                <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
-                <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />
-                <input type="hidden" name="redirect_to" value="<?= htmlspecialchars($activeLeadReturnUrl) ?>" />
-                <label>
-                  Título
-                  <input type="text" name="title" value="<?= htmlspecialchars('Reunião com ' . (string) ($activeLead['name'] ?? 'lead')) ?>" />
-                </label>
-                <label>
-                  Data
-                  <input type="date" name="event_date" value="<?= htmlspecialchars(date('Y-m-d')) ?>" required />
-                </label>
-                <label>
-                  Horário
-                  <input type="time" name="event_time" value="<?= htmlspecialchars(date('H:i', strtotime('+1 hour'))) ?>" required />
-                </label>
-                <label>
-                  Duração
-                  <select name="duration_minutes">
-                    <option value="30">30 minutos</option>
-                    <option value="45">45 minutos</option>
-                    <option value="60" selected>1 hora</option>
-                    <option value="90">1h30</option>
-                  </select>
-                </label>
-                <label>
-                  E-mail do convidado
-                  <input type="email" name="attendee_email" placeholder="cliente@email.com" autocomplete="email" />
-                </label>
-                <label>
-                  Observações
-                  <textarea name="notes" rows="3" placeholder="Assunto da reunião, proposta, próximos passos..."></textarea>
-                </label>
-                <label class="wa-checkbox-field">
-                  <input type="checkbox" name="send_updates" value="1" checked />
-                  Enviar convite pelo Google Agenda
-                </label>
-                <button type="submit">Agendar</button>
-              </form>
-            <?php endif; ?>
-          </section>
-          <?php endif; ?>
-
-          <section class="wa-lead-actions">
-            <a class="secondary-action" href="index.php?q=<?= urlencode((string) ($activeLead['whatsapp'] ?? '')) ?>" data-no-navigation-prefetch>Abrir no kanban</a>
-            <?php if ($canManageSettings): ?>
-              <a class="secondary-action" href="settings.php">Configurar WhatsApp</a>
-            <?php endif; ?>
-          </section>
-        <?php endif; ?>
-      </aside>
+      <?php require __DIR__ . '/partials/whatsapp-conversation-fragment.php'; ?>
     </main>
     <script src="assets/vendor/opus-media-recorder/OpusMediaRecorder.umd.js"></script>
     <script>
@@ -2199,7 +1908,7 @@ if ($isWaConversationFragment) {
 
         const messageFocused = document.activeElement?.matches("[data-wa-message]");
         const templateFieldFocused = document.activeElement?.matches("[data-wa-template-fields] input");
-        const keyboardOpen = messageFocused || templateFieldFocused || window.innerHeight - viewport.height > 120;
+        const keyboardOpen = messageFocused || templateFieldFocused;
         document.body.classList.toggle("wa-keyboard-open", keyboardOpen);
 
         if (keyboardOpen) {
@@ -2255,10 +1964,20 @@ if ($isWaConversationFragment) {
           return;
         }
 
-        const query = searchInput.value.trim().toLocaleLowerCase("pt-BR");
+        const rawQuery = searchInput.value.trim();
+        const normalizeText = (value) => String(value || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLocaleLowerCase("pt-BR");
+        const query = normalizeText(rawQuery);
+        const queryDigits = rawQuery.replace(/\D/g, "");
 
         document.querySelectorAll("[data-wa-chat]").forEach((chat) => {
-          chat.hidden = query !== "" && !chat.dataset.search.includes(query);
+          const searchableText = normalizeText(chat.dataset.search || chat.textContent);
+          const phoneDigits = String(chat.dataset.phone || "").replace(/\D/g, "");
+          const matchesText = query !== "" && searchableText.includes(query);
+          const matchesPhone = queryDigits !== "" && phoneDigits.includes(queryDigits);
+          chat.hidden = rawQuery !== "" && !matchesText && !matchesPhone;
         });
       };
 
@@ -2359,6 +2078,7 @@ if ($isWaConversationFragment) {
           isRecording
           || messageInput?.value.trim()
           || mediaInput?.files?.length
+          || composer?.querySelector('[data-wa-reply-input]')?.value
           || templateSelect?.value
         );
       };
@@ -2561,7 +2281,7 @@ if ($isWaConversationFragment) {
           syncWaPushSubscription().catch(() => {});
         }, 5 * 60 * 1000);
 
-        navigator.serviceWorker.register("./sw.js?v=20261004-publiai-sync-v1", {
+        navigator.serviceWorker.register("./sw.js?v=20261206-crm-port-v1", {
           scope: "./",
           updateViaCache: "none",
         }).then(() => syncWaPushSubscription()).catch(() => {});
@@ -3704,7 +3424,98 @@ if ($isWaConversationFragment) {
         }
       };
 
-      document.addEventListener("click", (event) => {
+      const replyMenu = document.createElement('div');
+      replyMenu.className = 'wa-reply-menu';
+      replyMenu.hidden = true;
+      replyMenu.setAttribute('role', 'menu');
+      document.body.appendChild(replyMenu);
+      let replyTarget = null;
+      let longPressTimer = null;
+      let touchStart = null;
+      let suppressTouchClickUntil = 0;
+      const closeReplyMenu = () => { replyMenu.hidden = true; replyTarget = null; };
+      const showReplyMenu = (message, x, y) => {
+        const composer = document.querySelector('[data-wa-composer]');
+        if (!message || message.classList.contains('wa-message-note')) return;
+        replyTarget = message;
+        const available = Boolean(message.dataset.waReplyId && composer && !composer.hidden);
+        const reason = !composer || composer.hidden
+          ? 'Resposta livre indisponível nesta conversa.'
+          : 'Esta mensagem não possui identificador para resposta.';
+        replyMenu.replaceChildren();
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Responder';
+        button.disabled = !available;
+        button.setAttribute('role', 'menuitem');
+        replyMenu.appendChild(button);
+        if (!available) {
+          const note = document.createElement('small');
+          note.textContent = reason;
+          replyMenu.appendChild(note);
+        }
+        replyMenu.hidden = false;
+        replyMenu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - replyMenu.offsetWidth - 8))}px`;
+        replyMenu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - replyMenu.offsetHeight - 8))}px`;
+      };
+      replyMenu.addEventListener('click', (event) => {
+        if (event.target.closest('button')?.disabled || !replyTarget) return;
+        const composer = document.querySelector('[data-wa-composer]');
+        const preview = composer?.querySelector('[data-wa-reply-preview]');
+        const input = composer?.querySelector('[data-wa-reply-input]');
+        if (!preview || !input || !replyTarget.dataset.waReplyId) return;
+        input.value = replyTarget.dataset.waReplyId;
+        preview.querySelector('[data-wa-reply-author]').textContent = replyTarget.dataset.waReplyAuthor || 'Mensagem';
+        preview.querySelector('[data-wa-reply-text]').textContent = replyTarget.querySelector('p')?.textContent?.trim()
+          || replyTarget.querySelector('.wa-message-media')?.textContent?.trim() || 'Mídia';
+        preview.hidden = false;
+        closeReplyMenu();
+        composer.querySelector('[data-wa-message]')?.focus();
+      });
+      document.addEventListener('contextmenu', (event) => {
+        const message = event.target.closest?.('.wa-message-surface .wa-message');
+        if (!message || message.classList.contains('wa-message-note')) return;
+        event.preventDefault();
+        showReplyMenu(message, event.clientX, event.clientY);
+      });
+      document.addEventListener('pointerdown', (event) => {
+        if (event.pointerType !== 'touch') return;
+        const message = event.target.closest?.('.wa-message-surface .wa-message');
+        if (!message || message.classList.contains('wa-message-note')) return;
+        touchStart = { x: event.clientX, y: event.clientY };
+        clearTimeout(longPressTimer);
+        longPressTimer = window.setTimeout(() => {
+          longPressTimer = null;
+          showReplyMenu(message, touchStart.x, touchStart.y);
+          suppressTouchClickUntil = Date.now() + 700;
+        }, 550);
+      });
+      document.addEventListener('pointermove', (event) => {
+        if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 10) {
+          clearTimeout(longPressTimer);
+          longPressTimer = null;
+          touchStart = null;
+        }
+      });
+      ['pointerup', 'pointercancel'].forEach((name) => document.addEventListener(name, () => {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+        touchStart = null;
+      }));
+      document.addEventListener('click', (event) => {
+        if (Date.now() < suppressTouchClickUntil && event.target.closest?.('.wa-message-surface .wa-message')) {
+          event.preventDefault();
+          event.stopPropagation();
+          suppressTouchClickUntil = 0;
+          return;
+        }
+        if (event.target.closest?.('[data-wa-reply-cancel]')) {
+          const composer = event.target.closest('[data-wa-composer]');
+          composer.querySelector('[data-wa-reply-input]').value = '';
+          composer.querySelector('[data-wa-reply-preview]').hidden = true;
+          return;
+        }
+        if (!event.target.closest?.('.wa-reply-menu')) closeReplyMenu();
         const quote = event.target.closest?.("[data-wa-quote-target]");
 
         if (quote) {
@@ -3762,7 +3573,7 @@ if ($isWaConversationFragment) {
         });
       });
     </script>
-    <script src="./assets/crm.js?v=20261004-publiai-sync-v1"></script>
+    <script src="./assets/crm.js?v=20261206-crm-port-v1"></script>
     <script src="./assets/crm-navigation.js?v=20261004-publiai-sync-v1st-navigation-v3"></script>
   </body>
 </html>

@@ -29,15 +29,9 @@ if (!in_array($providerFilter, ['all', 'meta_cloud', 'pilot_status'], true)) {
 $redirect = 'whatsapp.php?provider=' . rawurlencode($providerFilter) . '&lead=' . rawurlencode($leadId);
 $lead = crm_find_lead($leadId);
 $template = $templateId > 0 ? crm_find_whatsapp_template($templateId) : null;
-$provider = crm_whatsapp_provider();
 
 if (!is_array($lead) || !is_array($template)) {
     header('Location: ' . $redirect . '&send_error=' . rawurlencode('Contato ou template não encontrado.'));
-    exit;
-}
-
-if (!in_array($provider, ['meta_cloud', 'pilot_status'], true)) {
-    header('Location: ' . $redirect . '&send_error=' . rawurlencode('Nenhum provedor de templates está configurado.'));
     exit;
 }
 
@@ -47,7 +41,6 @@ if (!crm_whatsapp_template_is_sendable($template)) {
 }
 
 $requiredVariables = crm_whatsapp_template_variable_keys((string) ($template['body_text'] ?? ''));
-$orderedVariables = [];
 $providerVariables = [];
 
 foreach ($requiredVariables as $variableKey) {
@@ -59,7 +52,6 @@ foreach ($requiredVariables as $variableKey) {
     }
 
     $providerVariables[$variableKey] = $value;
-    $orderedVariables[] = $value;
 }
 
 $number = crm_normalize_lead_whatsapp((string) ($lead['whatsapp'] ?? ''));
@@ -69,12 +61,10 @@ if ($number === '') {
     exit;
 }
 
-$result = $provider === 'pilot_status'
-    ? pilot_status_send_template($number, $template, $providerVariables)
-    : meta_whatsapp_send_template($number, $template, $orderedVariables);
+$result = pilot_status_send_template($number, $template, $providerVariables);
 
 if (($result['ok'] ?? false) !== true) {
-    $providerLabel = $provider === 'pilot_status' ? 'Pilot Status' : 'Meta Cloud API';
+    $providerLabel = 'Pilot Status';
     $error = 'Falha ao enviar template via ' . $providerLabel . ': ' . (string) ($result['error'] ?? 'Erro desconhecido.');
     crm_append_lead_note($leadId, $error . ' em ' . date('d/m/Y H:i') . '.');
     crm_record_lead_timeline_event(
@@ -88,7 +78,7 @@ if (($result['ok'] ?? false) !== true) {
 }
 
 $renderedBody = crm_whatsapp_template_render((string) ($template['body_text'] ?? ''), $providerVariables, $lead);
-$description = 'Template "' . (string) ($template['name'] ?? '') . '" enviado via ' . ($provider === 'pilot_status' ? 'Pilot Status' : 'Meta Cloud API') . ' em ' . date('d/m/Y H:i') . ":\n" . $renderedBody;
+$description = 'Template "' . (string) ($template['name'] ?? '') . '" enviado via ' . 'Pilot Status' . ' em ' . date('d/m/Y H:i') . ":\n" . $renderedBody;
 $sentMessageId = crm_whatsapp_response_message_id($result);
 
 if ($sentMessageId !== '') {
@@ -111,7 +101,7 @@ crm_record_lead_timeline_event(
     $leadId,
     'whatsapp_template_sent',
     'Template enviado pelo WhatsApp',
-    'Template ' . trim((string) ($template['name'] ?? '')) . ' enviado via ' . ($provider === 'pilot_status' ? 'Pilot Status' : 'Meta Cloud API') . '.'
+    'Template ' . trim((string) ($template['name'] ?? '')) . ' enviado via Pilot Status' . '.'
 );
 
 header('Location: ' . $redirect . '&sent=1');

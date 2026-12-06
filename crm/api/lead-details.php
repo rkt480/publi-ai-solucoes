@@ -32,7 +32,8 @@ if (!is_array($lead)) {
 $canManageSales = crm_current_user_can_manage_sales();
 $canManageSettings = crm_current_user_is_admin();
 $isAgency = crm_current_user_is_agency();
-$canViewTimeline = $canManageSales;
+$canViewOrigin = $canManageSettings || $isAgency;
+$canViewTimeline = $canManageSales || $isAgency;
 $assignableUsers = $canManageSales ? crm_read_assignable_users(false) : [];
 $followupFlows = $isAgency ? [] : crm_read_followup_flows(true);
 $googleCalendarConnected = crm_google_calendar_is_connected();

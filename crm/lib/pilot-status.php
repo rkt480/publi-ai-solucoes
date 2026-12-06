@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/storage.php';
 require_once __DIR__ . '/settings.php';
 require_once __DIR__ . '/security.php';
+require_once __DIR__ . '/meta-whatsapp.php';
 
 function pilot_status_settings(): array
 {
@@ -691,14 +692,16 @@ function pilot_status_send_template(string $number, array $template, array $vari
         return ['ok' => false, 'error' => 'ID do template no Pilot Status não configurado.'];
     }
 
+    // Template sends can take longer while Pilot Status forwards the request
+    // to Meta. The default 20s timeout caused false failures on slow replies.
     return pilot_status_request('/messages/send', [
         'templateId' => $templateId,
         'destinationNumber' => $to,
         'variables' => $variables,
-    ]);
+    ], 60);
 }
 
-function pilot_status_extract_delivery_event(array $payload): array
+function pilot_status_extract_delivery_events(array $payload): array
 {
     $event = strtolower(trim((string) pilot_status_first_payload_value($payload, [
         ['event'],
@@ -712,25 +715,100 @@ function pilot_status_extract_delivery_event(array $payload): array
 
     if (in_array($event, $deliveryEvents, true)) {
         $data = is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
-        $messageId = '';
+        $internalMessageId = '';
+        $whatsappMessageId = '';
+        $correlationId = trim((string) pilot_status_first_payload_value($data, [
+            ['correlationId'],
+            ['correlation_id'],
+            ['message', 'correlationId'],
+            ['message', 'correlation_id'],
+            ['response', 'correlationId'],
+            ['response', 'correlation_id'],
+        ]));
+        $opaqueCallbackData = trim((string) pilot_status_first_payload_value($data, [
+            ['biz_opaque_callback_data'],
+            ['bizOpaqueCallbackData'],
+            ['message', 'biz_opaque_callback_data'],
+            ['status', 'biz_opaque_callback_data'],
+        ]));
 
-        foreach (['id', 'internalMessageId', 'message_id', 'messageId'] as $key) {
+        if ($correlationId === '') {
+            $correlationId = $opaqueCallbackData;
+        }
+
+        foreach (['internalMessageId', 'internal_message_id'] as $key) {
             if (is_scalar($data[$key] ?? null) && trim((string) $data[$key]) !== '') {
-                $messageId = trim((string) $data[$key]);
+                $internalMessageId = trim((string) $data[$key]);
                 break;
             }
         }
 
-        if ($messageId === '') {
-            $messageId = trim((string) pilot_status_first_payload_value($data, [
+        foreach (['messageId', 'whatsappMessageId', 'whatsapp_message_id', 'wamid'] as $key) {
+            if (is_scalar($data[$key] ?? null) && trim((string) $data[$key]) !== '') {
+                $whatsappMessageId = trim((string) $data[$key]);
+                break;
+            }
+        }
+
+        $topLevelId = trim((string) pilot_status_first_payload_value($data, [
+            ['id'],
+            ['message_id'],
+            ['message', 'id'],
+            ['message', 'message_id'],
+            ['message', 'messageId'],
+            ['key', 'id'],
+        ]));
+
+        if (preg_match('/^wamid\./i', $whatsappMessageId) !== 1) {
+            foreach ([
+                ['id'],
+                ['message_id'],
+                ['message', 'id'],
+                ['message', 'message_id'],
+                ['message', 'messageId'],
+                ['message', 'key', 'id'],
+                ['key', 'id'],
+            ] as $path) {
+                $candidateId = trim((string) pilot_status_first_payload_value($data, [$path]));
+
+                if (preg_match('/^wamid\./i', $candidateId) === 1) {
+                    $whatsappMessageId = $candidateId;
+                    break;
+                }
+            }
+        }
+
+        if ($whatsappMessageId === '' && preg_match('/^wamid\./i', $topLevelId) === 1) {
+            $whatsappMessageId = $topLevelId;
+        }
+
+        if ($internalMessageId === '' && $topLevelId !== '' && $topLevelId !== $whatsappMessageId) {
+            $internalMessageId = $topLevelId;
+        }
+
+        if ($internalMessageId === '' && $opaqueCallbackData !== '') {
+            $internalMessageId = $opaqueCallbackData;
+        }
+
+        $messageId = $internalMessageId !== ''
+            ? $internalMessageId
+            : trim((string) pilot_status_first_payload_value($data, [
+                ['id'],
+                ['internalMessageId'],
+                ['internal_message_id'],
+                ['message_id'],
+                ['messageId'],
                 ['message', 'id'],
                 ['message', 'messageId'],
                 ['key', 'id'],
             ]));
-        }
 
         if ($messageId === '' && is_scalar($payload['id'] ?? null)) {
             $messageId = trim((string) $payload['id']);
+        }
+
+        if ($whatsappMessageId === '' && preg_match('/^wamid\./i', $messageId) === 1) {
+            $whatsappMessageId = $messageId;
         }
 
         $errorParts = [];
@@ -759,17 +837,22 @@ function pilot_status_extract_delivery_event(array $payload): array
             ['phone_number'],
         ]));
 
-        return [
+        return [[
             'event' => $event,
             'id' => $messageId,
+            'whatsapp_id' => $whatsappMessageId,
+            'correlation_id' => $correlationId,
             'destination' => $destination,
             'error' => implode(' | ', array_values(array_unique($errorParts))),
-        ];
+        ]];
     }
 
     // Pilot Status forwards official Meta delivery notifications in the native
     // WhatsApp webhook envelope, where the state lives in entry[].changes[].
-    // value.statuses[] rather than in a top-level `event` field.
+    // value.statuses[] rather than in a top-level `event` field. Keep Meta's
+    // WAMID and biz_opaque_callback_data together to match a later reply to the
+    // CRM message ID associated with that callback.
+    $events = [];
     foreach ($payload['entry'] ?? [] as $entry) {
         foreach (is_array($entry['changes'] ?? null) ? $entry['changes'] : [] as $change) {
             $value = is_array($change['value'] ?? null) ? $change['value'] : [];
@@ -804,9 +887,14 @@ function pilot_status_extract_delivery_event(array $payload): array
                     }
                 }
 
-                return [
+                $whatsappMessageId = trim((string) ($status['id'] ?? ''));
+                $opaqueCallbackData = trim((string) ($status['biz_opaque_callback_data'] ?? ''));
+
+                $events[] = [
                     'event' => $mappedEvent,
-                    'id' => trim((string) ($status['id'] ?? '')),
+                    'id' => $opaqueCallbackData !== '' ? $opaqueCallbackData : $whatsappMessageId,
+                    'whatsapp_id' => $whatsappMessageId,
+                    'correlation_id' => $opaqueCallbackData,
                     'destination' => trim((string) ($status['recipient_id'] ?? '')),
                     'error' => implode(' | ', array_values(array_unique($errorParts))),
                 ];
@@ -814,10 +902,10 @@ function pilot_status_extract_delivery_event(array $payload): array
         }
     }
 
-    return ['event' => '', 'id' => '', 'destination' => '', 'error' => ''];
+    return $events;
 }
 
-function pilot_status_send_text(string $number, string $text): array
+function pilot_status_send_text(string $number, string $text, string $replyToMessageId = ''): array
 {
     $to = pilot_status_normalize_destination_number($number);
 
@@ -825,10 +913,14 @@ function pilot_status_send_text(string $number, string $text): array
         return ['ok' => false, 'error' => 'WhatsApp inválido.'];
     }
 
-    return pilot_status_request('/messages/send', [
+    $payload = [
         'destinationNumber' => $to,
         'text' => $text,
-    ]);
+    ];
+    if ($replyToMessageId !== '') {
+        $payload['replyToMessageId'] = $replyToMessageId;
+    }
+    return pilot_status_request('/messages/send', $payload);
 }
 
 function pilot_status_normalize_destination_number(string $number): string
@@ -924,34 +1016,6 @@ function pilot_status_inbound_media_base_url(): string
     return $baseUrl === '' ? '' : $baseUrl . '/inbound-media';
 }
 
-function pilot_status_cleanup_inbound_media(int $maxAge = 2592000): void
-{
-    $directory = pilot_status_inbound_media_directory();
-
-    if (!is_dir($directory)) {
-        return;
-    }
-
-    $cutoff = time() - max(86400, $maxAge);
-    $entries = scandir($directory);
-
-    if ($entries === false) {
-        return;
-    }
-
-    foreach ($entries as $entry) {
-        if ($entry === '.' || $entry === '..' || $entry === '.htaccess' || $entry === '.gitkeep') {
-            continue;
-        }
-
-        $path = $directory . '/' . $entry;
-
-        if (is_file($path) && (int) @filemtime($path) < $cutoff) {
-            @unlink($path);
-        }
-    }
-}
-
 function pilot_status_normalize_media_mime_type(string $mimeType): string
 {
     return strtolower(trim((string) preg_replace('/;.*$/', '', $mimeType)));
@@ -1011,8 +1075,6 @@ function pilot_status_store_inbound_media_data_uri(string $dataUri, string $mime
     if (!is_dir($directory) && !@mkdir($directory, 0755, true) && !is_dir($directory)) {
         return ['ok' => false, 'error' => 'Não foi possível preparar o armazenamento da mídia recebida.'];
     }
-
-    pilot_status_cleanup_inbound_media();
 
     $matches = [];
 
@@ -1225,7 +1287,8 @@ function pilot_status_send_media(
     string $mimeType,
     string $mediaType,
     string $caption = '',
-    string $fileName = ''
+    string $fileName = '',
+    string $replyToMessageId = ''
 ): array {
     $to = pilot_status_normalize_destination_number($number);
 
@@ -1271,6 +1334,10 @@ function pilot_status_send_media(
         'media' => $mediaReference,
         'mediaType' => $mediaType,
     ];
+
+    if ($replyToMessageId !== '') {
+        $payload['replyToMessageId'] = $replyToMessageId;
+    }
 
     if ($mediaType !== 'audio' && trim($caption) !== '') {
         // A direct-media request must not include `text`: Pilot Status then
@@ -2171,10 +2238,9 @@ function pilot_status_validate_webhook(string $body, array $payload): bool
     $secret = trim((string) $settings['webhook_secret']);
 
     if ($secret === '') {
-        // The Pilot Status webhook screen currently configures only the URL
-        // and subscribed events; it does not provide a webhook secret or
-        // signing-header setting. Keep the integration compatible in that
-        // mode, while still validating a configured secret below.
+        // Keep older unsigned webhooks working. New Pilot Status webhooks are
+        // signed with HMAC-SHA256; save their one-time secret in CRM settings
+        // to authenticate deliveries.
         return true;
     }
 

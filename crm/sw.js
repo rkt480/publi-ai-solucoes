@@ -1,7 +1,7 @@
-const CACHE_NAME = "publiai-crm-v1";
+const CACHE_NAME = "publiai-crm-v2";
 const APP_SHELL = [
-  "./assets/crm.css?v=20261004-publiai-sync-v1s-v1",
-  "./assets/crm.js?v=20261004-publiai-sync-v1sh-reliability-v1",
+  "./assets/crm.css?v=20261206-crm-port-v1",
+  "./assets/crm.js?v=20261206-crm-port-v1",
   "./assets/crm-navigation.js?v=20261004-publiai-sync-v1st-navigation-v3",
   "./assets/icon.svg",
   "./assets/icon-180.png",

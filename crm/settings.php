@@ -8,6 +8,7 @@ require_once __DIR__ . '/lib/whatsapp.php';
 require_once __DIR__ . '/lib/push.php';
 require_once __DIR__ . '/lib/openai-coach.php';
 require_once __DIR__ . '/lib/lead-webhook-diagnostics.php';
+require_once __DIR__ . '/lib/agent.php';
 
 crm_require_admin();
 
@@ -16,6 +17,9 @@ $googleConnected = ($_GET['google_connected'] ?? '') === '1';
 $googleError = (string) ($_GET['google_error'] ?? '');
 $error = '';
 $settings = crm_read_settings();
+$agent = crm_agent_settings($settings);
+$agentColumns = crm_read_kanban_columns();
+$agentSimulation = null;
 $openAiApiKeyConfigured = trim((string) ($settings['openai_api_key'] ?? '')) !== '';
 $openAiCoachPrompt = crm_openai_coach_prompt();
 $openAiCoachModel = crm_openai_coach_model();
@@ -185,6 +189,85 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    if ($settingsSection === 'whatsapp_agent') {
+        $name = trim(is_string($_POST['agent_name'] ?? null) ? $_POST['agent_name'] : '');
+        $instructions = trim(is_string($_POST['agent_instructions'] ?? null) ? $_POST['agent_instructions'] : '');
+        $idleMinutes = filter_var($_POST['agent_summary_idle_minutes'] ?? null, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 1],
+        ]);
+        $model = trim(is_string($_POST['agent_model'] ?? null) ? $_POST['agent_model'] : '');
+        $mediaHost = strtolower(trim(is_string($_POST['agent_media_host'] ?? null) ? $_POST['agent_media_host'] : ''));
+        if ($mediaHost !== '' && (strlen($mediaHost) > 253 || !filter_var($mediaHost, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+            || !str_contains($mediaHost, '.') || filter_var($mediaHost, FILTER_VALIDATE_IP))) {
+            $error = 'Informe apenas o domínio HTTPS de mídia fornecido pelo Pilot Status.';
+        }
+        $enabled = ($_POST['agent_enabled'] ?? '') === '1';
+        if (preg_match('/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/D', $model) !== 1) {
+            $error = 'Informe um identificador de modelo OpenAI válido.';
+        }
+        if ($enabled && ($instructions === '' || !$openAiApiKeyConfigured || !crm_pilot_status_is_configured())) {
+            $error = 'Para ativar a IA, configure as instruções, a chave da OpenAI e a API key do Pilot Status.';
+        }
+
+        $selectedColumns = is_array($_POST['agent_columns'] ?? null) ? $_POST['agent_columns'] : [];
+        $criteria = is_array($_POST['agent_column_criteria'] ?? null) ? $_POST['agent_column_criteria'] : [];
+        $columnRules = [];
+
+        if ($name === '' || mb_strlen($name) > 80 || mb_strlen($instructions) > 12000 || $idleMinutes === false) {
+            $error = 'Informe um nome de até 80 caracteres, instruções de até 12 mil caracteres e um prazo de pelo menos 1 minuto.';
+        }
+
+        foreach ($agentColumns as $column) {
+            $status = (string) $column['status'];
+            if (!in_array($status, $selectedColumns, true)) {
+                continue;
+            }
+            $criterion = trim(is_string($criteria[$status] ?? null) ? $criteria[$status] : '');
+            if ($criterion === '' || mb_strlen($criterion) > 2000) {
+                $error = 'Informe um critério de até 2 mil caracteres para cada coluna liberada.';
+                break;
+            }
+            $columnRules[$status] = $criterion;
+        }
+
+        $agent = [
+            'enabled' => $enabled,
+            'model' => $model,
+            'media_host' => $mediaHost,
+            'name' => $name,
+            'instructions' => $instructions,
+            'summary_idle_minutes' => $idleMinutes === false ? 30 : $idleMinutes,
+            'columns' => $columnRules,
+        ];
+        $settings['whatsapp_agent'] = $agent;
+    }
+
+    if ($settingsSection === 'agent_simulation') {
+        $scenario = trim(is_string($_POST['agent_scenario'] ?? null) ? $_POST['agent_scenario'] : '');
+        $file = $_FILES['agent_attachment'] ?? null;
+        if (mb_strlen($scenario) > 12000) {
+            $error = 'A simulação aceita até 12 mil caracteres de texto.';
+        } else {
+            try {
+                require_once __DIR__ . '/lib/agent-openai.php';
+                $input = $scenario === '' ? [] : [['type' => 'input_text', 'text' => $scenario]];
+                if (is_array($file) && (int) $file['error'] !== UPLOAD_ERR_NO_FILE) {
+                    if ((int) $file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'])) {
+                        throw new RuntimeException('Não foi possível ler o anexo de teste.');
+                    }
+                    $input[] = crm_agent_media_input($file['tmp_name'])
+                        ?? ['type' => 'input_text', 'text' => '[Anexo do cliente indisponível ou ilegível]'];
+                }
+                if ($input === []) {
+                    throw new RuntimeException('Informe uma mensagem ou um anexo de teste.');
+                }
+                $agentSimulation = crm_agent_model_decision($agent, $input);
+            } catch (Throwable $simulationError) {
+                $error = 'Não foi possível concluir a simulação. Confira o texto, o anexo e a configuração da OpenAI.';
+            }
+        }
+    }
+
     if ($settingsSection === 'openai') {
         $openAiApiKey = trim((string) ($_POST['openai_api_key'] ?? ''));
 
@@ -228,7 +311,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($error === '') {
+    if ($error === '' && $settingsSection !== 'agent_simulation') {
         crm_write_settings($settings);
         header('Location: settings.php?saved=1');
         exit;
@@ -692,6 +775,90 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     Salvar configurações
                   </button>
                 </form>
+              </section>
+            </div>
+          </section>
+
+          <section class="settings-group">
+            <header class="settings-group-header">
+              <div>
+                <h2>Agente de atendimento</h2>
+              </div>
+            </header>
+
+            <div class="integrations-layout">
+              <section class="automation-card integration-card">
+                <header class="integration-card-header">
+                  <div><h3>Configuração do agente</h3></div>
+                  <span class="integration-status <?= $agent['enabled'] ? 'is-active' : '' ?>"><?= $agent['enabled'] ? 'Ativo' : 'Desligado' ?></span>
+                </header>
+                <form class="flow-form" method="post">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="whatsapp_agent" />
+                  <label>
+                    Nome exibido no atendimento
+                    <input type="text" name="agent_name" maxlength="80" value="<?= htmlspecialchars($agent['name']) ?>" required />
+                  </label>
+                  <label>
+                    Instruções de atendimento
+                    <textarea name="agent_instructions" rows="8" maxlength="12000"><?= htmlspecialchars($agent['instructions']) ?></textarea>
+                  </label>
+                  <label>
+                    Minutos sem mensagens para atualizar o resumo
+                    <input type="number" name="agent_summary_idle_minutes" min="1" value="<?= (int) $agent['summary_idle_minutes'] ?>" required />
+                  </label>
+
+                  <label>
+                    Modelo OpenAI
+                    <input type="text" name="agent_model" maxlength="100" value="<?= htmlspecialchars($agent['model']) ?>" required />
+                  </label>
+                  <label>
+                    Domínio de mídia do Pilot Status, se usado
+                    <input type="text" name="agent_media_host" maxlength="253" value="<?= htmlspecialchars($agent['media_host']) ?>" placeholder="dominio-de-midia.exemplo.com" />
+                  </label>
+                  <label class="checkbox-field">
+                    <input type="checkbox" name="agent_enabled" value="1" <?= $agent['enabled'] ? 'checked' : '' ?> />
+                    <span>Ativar o atendimento automático em conversas disponíveis</span>
+                  </label>
+                  <small class="settings-help">Agende crm/run-agent.php no servidor e valide a simulação antes de ativar.</small>
+
+                  <div class="settings-subgroup">
+                    <h3>Colunas permitidas no Kanban</h3>
+                    <?php foreach ($agentColumns as $column): ?>
+                      <?php $status = (string) $column['status']; ?>
+                      <label class="checkbox-field">
+                        <input type="checkbox" name="agent_columns[]" value="<?= htmlspecialchars($status) ?>" <?= isset($agent['columns'][$status]) ? 'checked' : '' ?> />
+                        <span>Liberar <?= htmlspecialchars((string) $column['label']) ?></span>
+                      </label>
+                      <label>
+                        Critério para mover o lead para <?= htmlspecialchars((string) $column['label']) ?>
+                        <textarea name="agent_column_criteria[<?= htmlspecialchars($status) ?>]" rows="2" maxlength="2000"><?= htmlspecialchars((string) ($agent['columns'][$status] ?? '')) ?></textarea>
+                      </label>
+                    <?php endforeach; ?>
+                  </div>
+
+                  <button class="integration-save" type="submit">Salvar configuração do agente</button>
+                </form>
+              </section>
+              <section class="automation-card integration-card" id="agent-simulation">
+                <h3>Simular atendimento</h3>
+                <form class="flow-form" method="post" enctype="multipart/form-data" action="settings.php#agent-simulation">
+                  <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                  <input type="hidden" name="settings_section" value="agent_simulation" />
+                  <label>Mensagem ou conversa de teste<textarea name="agent_scenario" maxlength="12000" rows="5"></textarea></label>
+                  <label>Anexo de teste<input type="file" name="agent_attachment" accept="audio/*,image/*,application/pdf" /></label>
+                  <button class="integration-save" type="submit">Simular com as regras salvas</button>
+                </form>
+                <?php if ($agentSimulation !== null): ?>
+                  <dl class="lead-details">
+                    <div><dt>Ação</dt><dd><?= htmlspecialchars($agentSimulation['action']) ?></dd></div>
+                    <div><dt>Formato</dt><dd><?= htmlspecialchars($agentSimulation['reply'] !== '' ? $agentSimulation['format'] : 'Sem resposta') ?></dd></div>
+                    <div><dt>Resposta</dt><dd><?= nl2br(htmlspecialchars($agentSimulation['reply'])) ?></dd></div>
+                    <div><dt>Coluna proposta</dt><dd><?= htmlspecialchars($agentSimulation['column'] === '' ? 'Sem mudança' : crm_kanban_status_label($agentSimulation['column'])) ?></dd></div>
+                    <div><dt>Motivo</dt><dd><?= htmlspecialchars($agentSimulation['reason']) ?></dd></div>
+                    <div><dt>Resumo</dt><dd><?= nl2br(htmlspecialchars($agentSimulation['summary'])) ?></dd></div>
+                  </dl>
+                <?php endif; ?>
               </section>
             </div>
           </section>

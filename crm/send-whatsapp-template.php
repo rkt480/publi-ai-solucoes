@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 require_once __DIR__ . '/lib/whatsapp.php';
+require_once __DIR__ . '/lib/agent.php';
 require_once __DIR__ . '/lib/pilot-status.php';
 require_once __DIR__ . '/lib/whatsapp-templates.php';
 
@@ -61,6 +62,7 @@ if ($number === '') {
     exit;
 }
 
+crm_agent_control($lead, 'pause');
 $result = pilot_status_send_template($number, $template, $providerVariables);
 
 if (($result['ok'] ?? false) !== true) {
@@ -77,6 +79,7 @@ if (($result['ok'] ?? false) !== true) {
     exit;
 }
 
+crm_agent_control($lead, 'human_sent');
 $renderedBody = crm_whatsapp_template_render((string) ($template['body_text'] ?? ''), $providerVariables, $lead);
 $description = 'Template "' . (string) ($template['name'] ?? '') . '" enviado via ' . 'Pilot Status' . ' em ' . date('d/m/Y H:i') . ":\n" . $renderedBody;
 $sentMessageId = crm_whatsapp_response_message_id($result);

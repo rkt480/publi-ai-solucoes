@@ -55,15 +55,16 @@ function crm_whatsapp_last_incoming_at(array $lead): ?int
 
     $notes = (string) ($lead['notes'] ?? '');
     preg_match_all(
-        '/(?:Mensagem|Mídia) recebida(?: pelo provedor anterior| pela Meta Cloud API| pela Pilot Status)? em (\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}):/u',
+        '/(?:Mensagem|Mídia) recebida(?: pelo provedor anterior| pela Meta Cloud API| pela Pilot Status)? em (\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}(?::\d{2})?):/u',
         $notes,
         $matches
     );
 
     foreach ($matches[1] ?? [] as $date) {
-        $timestamp = DateTime::createFromFormat('d/m/Y H:i', (string) $date);
+        $timestamp = DateTimeImmutable::createFromFormat('!d/m/Y H:i:s', (string) $date)
+            ?: DateTimeImmutable::createFromFormat('!d/m/Y H:i', (string) $date);
 
-        if ($timestamp instanceof DateTime) {
+        if ($timestamp instanceof DateTimeImmutable) {
             $timestamps[] = $timestamp->getTimestamp();
         }
     }

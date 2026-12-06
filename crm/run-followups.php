@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/lib/agent.php';
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 require_once __DIR__ . '/lib/whatsapp.php';
@@ -49,12 +50,15 @@ function followup_log(string $message): void
 followup_log('Processador iniciado via ' . PHP_SAPI);
 
 try {
-    $items = crm_read_due_followups(20);
+    $items = crm_read_due_followups(20, crm_agent_settings()['enabled']);
     $sent = 0;
     $failed = 0;
     $details = [];
 
     foreach ($items as $item) {
+        if (crm_agent_owns_conversation((string) $item['whatsapp'])) {
+            continue;
+        }
         followup_log('Processando fila #' . (int) $item['id'] . ' lead ' . (string) ($item['name'] ?? '') . ' mensagem ' . (int) ($item['step_order'] ?? 0));
         $result = crm_whatsapp_send_followup($item);
         $detail = [

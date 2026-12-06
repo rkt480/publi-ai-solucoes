@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/lib/auth.php';
 require_once dirname(__DIR__) . '/lib/storage.php';
-require_once dirname(__DIR__) . '/lib/whatsapp-events.php';
+require_once dirname(__DIR__) . '/lib/agent.php';
 
 crm_require_login();
 
@@ -47,7 +47,7 @@ while (microtime(true) < $deadline) {
         exit;
     }
 
-    $signature = crm_whatsapp_incoming_signature($lead);
+    $signature = crm_agent_conversation_signature($lead);
 
     if ($signature !== $since) {
         echo json_encode([

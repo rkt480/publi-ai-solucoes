@@ -108,3 +108,15 @@ versiona no GitHub, fica tudo seu.
 ## Quando precisar
 
 [mazzeoia.com.br](https://mazzeoia.com.br)
+
+## Agente de atendimento do WhatsApp
+
+Em **CRM → Configurações → Agente de atendimento**, o administrador define o nome, as instruções, o modelo OpenAI, as colunas permitidas e o prazo de atualização do resumo. A chave OpenAI fica na configuração já usada pelo CRM. Salve as regras e teste a simulação antes de ativar o agente.
+
+Adicione o processador à rotina do servidor, com o mesmo PHP e o mesmo usuário que executam as rotinas existentes do CRM. Exemplo de cron para consultar a fila uma vez por minuto:
+
+```cron
+* * * * * /caminho/do/php /caminho/do/crm/run-agent.php
+```
+
+O processador fica ocioso enquanto o agente estiver desligado. O webhook do Pilot Status precisa estar configurado no CRM. Para anexos que o Pilot serve por um domínio HTTPS de mídia separado, informe esse domínio no painel. O agente aceita áudios, imagens e PDFs de até 10 MB por arquivo. Se o arquivo não puder ser lido, o agente pode pedir outra versão ou encaminhar à equipe.

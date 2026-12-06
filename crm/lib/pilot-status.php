@@ -1990,6 +1990,9 @@ function pilot_status_extract_incoming_messages(array $payload): array
                         if (is_array($msg)) {
                             $msg['_contacts'] = $contacts;
                             $msg['_metadata'] = $metadata;
+                            if (($change['field'] ?? '') === 'history') {
+                                $msg['_historical'] = true;
+                            }
                             $items[] = $msg;
                         }
                     }
@@ -2083,6 +2086,8 @@ function pilot_status_extract_incoming_messages(array $payload): array
             continue;
         }
 
+        $incoming['historical'] = !empty($item['_historical']) || !empty($item['historical'])
+            || !empty($payload['historical']) || in_array($event, ['history', 'message.history', 'messages.history'], true);
         $messages[] = $incoming;
     }
 

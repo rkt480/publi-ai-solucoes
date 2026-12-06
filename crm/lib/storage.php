@@ -77,7 +77,7 @@ function crm_db_reconnect(): PDO
 
 function crm_schema_version(): string
 {
-    return '20261206.1';
+    return '20261206.3';
 }
 
 function crm_schema_version_is_current(PDO $pdo): bool
@@ -427,12 +427,78 @@ function crm_ensure_crm_schema(PDO $pdo): void
     }
 
     crm_ensure_pilot_status_attribution_queue($pdo);
+    crm_ensure_agent_queue_schema($pdo);
 
     if (crm_table_exists($pdo, 'followup_steps')) {
         crm_ensure_followup_step_columns($pdo);
     }
 
     $checked = true;
+}
+
+function crm_ensure_agent_queue_schema(PDO $pdo): void
+{
+    $pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS crm_agent_conversations (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    account_key VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    contact_phone VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    mode VARCHAR(20) NOT NULL DEFAULT 'agent',
+    revision BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    lead_id VARCHAR(32) NULL,
+    last_inbound_at DATETIME NULL,
+    summary TEXT NULL,
+    summary_basis LONGTEXT NULL,
+    summary_at DATETIME NULL,
+    summary_due_at DATETIME NULL,
+    handoff_reason VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    UNIQUE KEY uq_crm_agent_conversation (account_key, contact_phone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL);
+    $pdo->exec(<<<'SQL'
+CREATE TABLE IF NOT EXISTS crm_agent_inbox (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversation_id BIGINT UNSIGNED NOT NULL,
+    lead_id VARCHAR(32) NOT NULL,
+    message_id VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
+    conversation_revision BIGINT UNSIGNED NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    outbound_ids TEXT NULL,
+    outbound_hash CHAR(64) NULL,
+    available_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL,
+    UNIQUE KEY uq_crm_agent_message (conversation_id, message_id),
+    KEY idx_crm_agent_inbox_due (status, available_at, id),
+    KEY idx_crm_agent_inbox_lead (lead_id),
+    FOREIGN KEY (conversation_id) REFERENCES crm_agent_conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY (lead_id) REFERENCES leads(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+SQL);
+    $tables = [
+        'crm_agent_conversations' => [
+            'lead_id' => 'VARCHAR(32) NULL',
+            'last_inbound_at' => 'DATETIME NULL',
+            'summary' => 'TEXT NULL',
+            'summary_basis' => 'LONGTEXT NULL',
+            'summary_at' => 'DATETIME NULL',
+            'summary_due_at' => 'DATETIME NULL',
+            'handoff_reason' => 'VARCHAR(255) NULL',
+        ],
+        'crm_agent_inbox' => [
+            'outbound_ids' => 'TEXT NULL',
+            'outbound_hash' => 'CHAR(64) NULL',
+        ],
+    ];
+    foreach ($tables as $table => $columns) {
+        foreach ($columns as $column => $definition) {
+            if (!crm_column_exists($pdo, $table, $column)) {
+                $pdo->exec("ALTER TABLE $table ADD COLUMN $column $definition");
+            }
+        }
+    }
 }
 
 function crm_ensure_pilot_status_attribution_queue(PDO $pdo): void
@@ -1992,21 +2058,26 @@ function crm_read_leads(): array
     return $stmt->fetchAll();
 }
 
-function crm_read_lead_feed_version(): string
+function crm_read_lead_feed_version(?array $leads = null): string
 {
-    [$accessSql, $accessParams] = crm_lead_access_sql('leads');
-    $stmt = crm_db()->prepare(
-        'SELECT leads.id, leads.status, leads.assigned_user_id,
-                leads.updated_at, leads.last_activity_at
-         FROM leads
-         WHERE 1 = 1' . $accessSql . '
-         ORDER BY leads.status ASC, leads.kanban_position ASC, leads.created_at DESC'
-    );
-    $stmt->execute($accessParams);
+    require_once __DIR__ . '/agent.php';
+    $agentSettings = crm_agent_settings();
+    if ($leads === null) {
+        [$accessSql, $accessParams] = crm_lead_access_sql('leads');
+        $stmt = crm_db()->prepare(
+            'SELECT leads.id, leads.whatsapp, leads.status, leads.assigned_user_id,
+                    leads.updated_at, leads.last_activity_at
+             FROM leads
+             WHERE 1 = 1' . $accessSql . '
+             ORDER BY leads.status ASC, leads.kanban_position ASC, leads.created_at DESC'
+        );
+        $stmt->execute($accessParams);
+        $leads = $stmt->fetchAll();
+    }
 
     $versionRows = [];
-
-    foreach ($stmt->fetchAll() as $lead) {
+    $agentModes = crm_agent_modes($leads);
+    foreach ($leads as $lead) {
         $versionRows[] = [
             (string) ($lead['id'] ?? ''),
             (string) ($lead['status'] ?? ''),
@@ -2018,7 +2089,7 @@ function crm_read_lead_feed_version(): string
 
     return hash(
         'sha256',
-        json_encode($versionRows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: ''
+        json_encode([$versionRows, $agentSettings['enabled'], $agentSettings['name'], $agentModes], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: ''
     );
 }
 
@@ -3158,15 +3229,18 @@ function crm_update_lead(string $id, array $updates): bool
     return $changed;
 }
 
-function crm_move_lead(string $id, string $status, array $orders): bool
+function crm_move_lead(string $id, string $status, array $orders, bool $agent = false): bool
 {
     if (!crm_kanban_status_exists($status)) {
         return false;
     }
 
-    [$accessSql, $accessParams] = crm_lead_access_sql('leads');
+    [$accessSql, $accessParams] = crm_lead_access_sql('leads', !$agent);
     $pdo = crm_db();
-    $pdo->beginTransaction();
+    $ownsTransaction = !$pdo->inTransaction();
+    if ($ownsTransaction) {
+        $pdo->beginTransaction();
+    }
 
     try {
         $find = $pdo->prepare('SELECT id, status, cpf, first_contact_at, closed_at, lost_at FROM leads WHERE id = :id' . $accessSql . ' FOR UPDATE');
@@ -3174,12 +3248,16 @@ function crm_move_lead(string $id, string $status, array $orders): bool
         $lead = $find->fetch();
 
         if (!is_array($lead)) {
-            $pdo->rollBack();
+            if ($ownsTransaction) {
+                $pdo->rollBack();
+            }
             return false;
         }
 
         if ((string) ($lead['status'] ?? '') !== 'fechado' && $status === 'fechado' && !crm_lead_has_cpf($lead)) {
-            $pdo->rollBack();
+            if ($ownsTransaction) {
+                $pdo->rollBack();
+            }
             return false;
         }
 
@@ -3278,7 +3356,7 @@ function crm_move_lead(string $id, string $status, array $orders): bool
                 'lead_moved',
                 'Lead movido no funil',
                 'De ' . crm_kanban_status_label($previousStatus) . ' para ' . crm_kanban_status_label($status) . '.',
-                null,
+                $agent ? 'Agente IA' : null,
                 null,
                 ['from_status' => $previousStatus, 'to_status' => $status]
             );
@@ -3293,10 +3371,12 @@ function crm_move_lead(string $id, string $status, array $orders): bool
             }
         }
 
-        $pdo->commit();
+        if ($ownsTransaction) {
+            $pdo->commit();
+        }
         return true;
     } catch (Throwable $error) {
-        if ($pdo->inTransaction()) {
+        if ($ownsTransaction && $pdo->inTransaction()) {
             $pdo->rollBack();
         }
 
@@ -3783,8 +3863,12 @@ function crm_stop_followup_after_incoming_reply(string $leadId): array
     }
 }
 
-function crm_read_due_followups(int $limit = 20): array
+function crm_read_due_followups(int $limit = 20, bool $skipAgent = false): array
 {
+    $agentFilter = $skipAgent ? ' AND NOT EXISTS (
+        SELECT 1 FROM crm_agent_conversations a
+        WHERE a.account_key = "pilot_status" AND a.contact_phone = l.whatsapp AND a.mode = "agent"
+    )' : '';
     $stmt = crm_db()->prepare(
         'SELECT q.*, s.message, s.message_type, s.template_id, s.variable_mapping,
                 l.name, l.whatsapp, l.company, l.segment,
@@ -3800,7 +3884,7 @@ function crm_read_due_followups(int $limit = 20): array
         LEFT JOIN crm_users ON crm_users.id = l.assigned_user_id
         WHERE q.status = "pendente"
           AND l.status = "followup"
-          AND q.scheduled_at <= :now_due
+          AND q.scheduled_at <= :now_due' . $agentFilter . '
           AND NOT EXISTS (
             SELECT 1
             FROM followup_queue q2

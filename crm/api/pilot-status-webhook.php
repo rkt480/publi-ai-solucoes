@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/lib/pilot-status.php';
 require_once dirname(__DIR__) . '/lib/whatsapp.php';
 require_once dirname(__DIR__) . '/lib/email.php';
 require_once dirname(__DIR__) . '/lib/meta-capi.php';
+require_once dirname(__DIR__) . '/lib/agent.php';
 
 header('Content-Type: application/json; charset=utf-8');
 crm_send_security_headers();
@@ -171,6 +172,7 @@ if ($incomingMessages === [] && $outgoingMessages === []) {
 }
 
 $results = [];
+$agentQueueFailed = false;
 
 foreach ($incomingMessages as $incoming) {
     $whatsapp = (string) ($incoming['number'] ?? '');
@@ -243,6 +245,7 @@ foreach ($incomingMessages as $incoming) {
         'landing_path' => 'crm/api/pilot-status-webhook.php',
     ];
 
+    $duplicate = false;
     try {
         $leadResult = crm_create_lead_once($leadPayload);
         $lead = $leadResult['lead'];
@@ -296,68 +299,65 @@ foreach ($incomingMessages as $incoming) {
                     ? '"id":' . json_encode($incomingMediaId, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
                     : '');
 
-            if ($dedupeMarker !== '' && str_contains((string) ($lead['notes'] ?? ''), $dedupeMarker)) {
-                $results[] = [
-                    'ok' => true,
-                    'whatsapp' => $whatsapp,
-                    'lead_id' => $lead['id'],
-                    'duplicate' => true,
-                ];
-                continue;
-            }
+            $duplicate = $dedupeMarker !== '' && str_contains((string) ($lead['notes'] ?? ''), $dedupeMarker);
 
-            if (($leadResult['created'] ?? false) === false) {
-                $followupAutomation = crm_stop_followup_after_incoming_reply((string) $lead['id']);
-            }
-
-            $media['url'] = $mediaUrl;
-            $media['type'] = trim((string) ($media['type'] ?? ''));
-            $media['caption'] = trim((string) ($media['caption'] ?? '')) ?: $message;
-            $media['mime_type'] = trim((string) ($media['mime_type'] ?? ''));
-            $media['filename'] = trim((string) ($media['filename'] ?? ''));
-
-            if ($incomingMessageId !== '') {
-                $media['crm_message_id'] = $incomingMessageId;
-            }
-
-            if ($replyContext !== []) {
-                $media['reply_context'] = $replyContext;
-            }
-
-            $mediaJson = json_encode($media, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-
-            if (is_string($mediaJson) && $mediaJson !== '') {
-                crm_append_lead_note(
-                    (string) $lead['id'],
-                    'Mídia recebida pela Pilot Status em ' . date('d/m/Y H:i:s') . ":\n[crm_media]" . $mediaJson
-                );
-
+            if (!$duplicate) {
                 if (($leadResult['created'] ?? false) === false) {
-                    crm_notify_lead_reply_push(
-                        $lead,
-                        $message,
-                        $incomingMessageId !== '' ? $incomingMessageId : $incomingMediaId,
-                        (string) ($incoming['timestamp'] ?? '')
+                    $followupAutomation = crm_stop_followup_after_incoming_reply((string) $lead['id']);
+                }
+
+                $media['url'] = $mediaUrl;
+                $media['type'] = trim((string) ($media['type'] ?? ''));
+                $media['caption'] = trim((string) ($media['caption'] ?? '')) ?: $message;
+                $media['mime_type'] = trim((string) ($media['mime_type'] ?? ''));
+                $media['filename'] = trim((string) ($media['filename'] ?? ''));
+
+                if ($incomingMessageId !== '') {
+                    $media['crm_message_id'] = $incomingMessageId;
+                }
+
+                if ($replyContext !== []) {
+                    $media['reply_context'] = $replyContext;
+                }
+
+                $mediaJson = json_encode($media, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+                if (is_string($mediaJson) && $mediaJson !== '') {
+                    crm_append_lead_note(
+                        (string) $lead['id'],
+                        'Mídia recebida pela Pilot Status em ' . date('d/m/Y H:i:s') . ":\n[crm_media]" . $mediaJson
                     );
+
+                    if (($leadResult['created'] ?? false) === false) {
+                        crm_notify_lead_reply_push(
+                            $lead,
+                            $message,
+                            $incomingMessageId !== '' ? $incomingMessageId : $incomingMediaId,
+                            (string) ($incoming['timestamp'] ?? '')
+                        );
+                    }
                 }
             }
         } elseif (($leadResult['created'] ?? false) === false && $message !== '') {
-            $followupAutomation = crm_stop_followup_after_incoming_reply((string) $lead['id']);
-            $incomingNote = 'Mensagem recebida pela Pilot Status em ' . date('d/m/Y H:i:s') . ":\n" . $message;
-            if ($incomingMessageId !== '') {
-                $incomingNote .= "\nCRM message ID: " . $incomingMessageId;
+            $duplicate = crm_lead_has_whatsapp_message_id($lead, $incomingMessageId);
+            if (!$duplicate) {
+                $followupAutomation = crm_stop_followup_after_incoming_reply((string) $lead['id']);
+                $incomingNote = 'Mensagem recebida pela Pilot Status em ' . date('d/m/Y H:i:s') . ":\n" . $message;
+                if ($incomingMessageId !== '') {
+                    $incomingNote .= "\nCRM message ID: " . $incomingMessageId;
+                }
+                $incomingNote .= crm_whatsapp_reply_context_note($replyContext);
+                crm_append_lead_note(
+                    (string) $lead['id'],
+                    $incomingNote
+                );
+                crm_notify_lead_reply_push(
+                    $lead,
+                    $message,
+                    $incomingMessageId,
+                    (string) ($incoming['timestamp'] ?? '')
+                );
             }
-            $incomingNote .= crm_whatsapp_reply_context_note($replyContext);
-            crm_append_lead_note(
-                (string) $lead['id'],
-                $incomingNote
-            );
-            crm_notify_lead_reply_push(
-                $lead,
-                $message,
-                $incomingMessageId,
-                (string) ($incoming['timestamp'] ?? '')
-            );
         }
 
         if (($followupAutomation['stopped'] ?? false) === true) {
@@ -377,6 +377,21 @@ foreach ($incomingMessages as $incoming) {
             'whatsapp' => $whatsapp,
             'error' => 'Não foi possível processar a mensagem recebida.',
         ];
+        continue;
+    }
+
+    try {
+        crm_agent_enqueue_pilot_message($lead, $incoming);
+    } catch (Throwable $error) {
+        $agentQueueFailed = true;
+        pilot_status_log('Não foi possível enfileirar a mensagem do agente.', [
+            'lead_id' => (string) $lead['id'],
+            'message_id' => $incomingMessageId,
+        ]);
+    }
+
+    if ($duplicate) {
+        $results[] = ['ok' => true, 'lead_id' => $lead['id'], 'duplicate' => true];
         continue;
     }
 
@@ -415,10 +430,12 @@ foreach ($incomingMessages as $incoming) {
     $afterHoursReply = ['ok' => true, 'skipped' => true, 'reason' => 'Resposta fora do horário não acionada.'];
 
     try {
-        $afterHoursReply = crm_whatsapp_send_after_hours_reply(
-            $lead,
-            (string) ($incoming['id'] ?? '')
-        );
+        if (!crm_agent_owns_conversation($whatsapp)) {
+            $afterHoursReply = crm_whatsapp_send_after_hours_reply(
+                $lead,
+                (string) ($incoming['id'] ?? '')
+            );
+        }
     } catch (Throwable $error) {
         pilot_status_log('Erro ao enviar resposta automática fora do horário.', [
             'lead_id' => (string) $lead['id'],
@@ -472,6 +489,10 @@ foreach ($outgoingMessages as $outgoing) {
         $leadResult = crm_create_lead_once($leadPayload);
         $lead = $leadResult['lead'];
 
+        if (crm_agent_is_outbound_echo($lead, $messageId, $message)) {
+            continue;
+        }
+
         if ($messageId !== '' && crm_lead_has_whatsapp_message_id($lead, $messageId)) {
             $results[] = [
                 'ok' => true,
@@ -481,6 +502,10 @@ foreach ($outgoingMessages as $outgoing) {
                 'source' => 'whatsapp_business_app',
             ];
             continue;
+        }
+
+        if (empty($outgoing['historical'])) {
+            crm_agent_control($lead, 'human_sent');
         }
 
         $rawTimestamp = trim((string) ($outgoing['timestamp'] ?? ''));
@@ -519,9 +544,9 @@ foreach ($outgoingMessages as $outgoing) {
     }
 }
 
-http_response_code(200);
+http_response_code($agentQueueFailed ? 503 : 200);
 echo json_encode([
-    'ok' => true,
+    'ok' => !$agentQueueFailed,
     'processed' => count($results),
     'results' => $results,
 ]);

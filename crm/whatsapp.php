@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/lib/agent.php';
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 require_once __DIR__ . '/lib/settings.php';
@@ -1349,23 +1350,6 @@ function whatsapp_page_conversation_summary(
     ];
 }
 
-function whatsapp_page_lead_feed_version(array $leads): string
-{
-    $versionRows = [];
-
-    foreach ($leads as $lead) {
-        $versionRows[] = [
-            (string) ($lead['id'] ?? ''),
-            (string) ($lead['status'] ?? ''),
-            (string) ($lead['assigned_user_id'] ?? ''),
-            (string) ($lead['updated_at'] ?? ''),
-            (string) ($lead['last_activity_at'] ?? ''),
-        ];
-    }
-
-    return hash('sha256', json_encode($versionRows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '');
-}
-
 $conversations = [];
 $conversationGroups = [];
 $requestedLead = is_array($fragmentLead) ? $fragmentLead : null;
@@ -1527,7 +1511,20 @@ if (!$isAgency && is_array($activeConversation) && $currentUserId > 0) {
     );
 }
 
-$leadFeedVersion = whatsapp_page_lead_feed_version($leads);
+$agentSettings = crm_agent_settings();
+$agentModes = crm_agent_modes($leads);
+$agentHandoffs = $isWaConversationFragment ? [] : crm_agent_unassigned_handoffs();
+$activeAgentState = is_array($activeLead) ? crm_agent_state((string) $activeLead['whatsapp']) : null;
+$activeAgentSummary = '';
+if (!empty($activeAgentState['summary']) && !$isAgency) {
+    $history = array_values(array_filter(crm_agent_history((string) $activeLead['whatsapp']), 'crm_user_can_access_lead'));
+    if (crm_agent_summary_is_current($activeAgentState, $history)) {
+        $activeAgentSummary = (string) $activeAgentState['summary'];
+    }
+}
+$agentQueueSellers = !$isAgency && $canManageSales && ($activeAgentState['mode'] ?? '') === 'handoff'
+    && empty($activeLead['assigned_user_id']) ? crm_read_assignable_users(true) : [];
+$leadFeedVersion = crm_read_lead_feed_version($leads);
 $whatsappTemplates = $isAgency ? [] : crm_read_whatsapp_templates(true);
 $hasApprovedWhatsAppTemplate = false;
 
@@ -1563,7 +1560,7 @@ if ($isWaConversationFragment) {
         'ok' => true,
         'fragment' => $fragmentMarkup,
         'active_lead_id' => (string) ($activeLead['id'] ?? ''),
-        'incoming_signature' => is_array($activeLead) ? crm_whatsapp_incoming_signature($activeLead) : '',
+        'incoming_signature' => is_array($activeLead) ? crm_agent_conversation_signature($activeLead) : '',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
@@ -1575,9 +1572,9 @@ if ($isWaConversationFragment) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="csrf-token" content="<?= htmlspecialchars($csrfToken) ?>" />
     <title>WhatsApp | Publi AI Soluções</title>
-    <link rel="stylesheet" href="./assets/crm.css?v=20261206-crm-port-v1" />
+    <link rel="stylesheet" href="./assets/crm.css?v=20261206-agent-v1" />
   </head>
-  <body class="whatsapp-page whatsapp-crm-page" data-wa-initial-view="<?= is_array($activeLead) ? 'thread' : 'inbox' ?>" data-wa-mobile-view="<?= is_array($activeLead) ? 'thread' : 'inbox' ?>" data-wa-active-lead-id="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" data-wa-incoming-signature="<?= htmlspecialchars(is_array($activeLead) ? crm_whatsapp_incoming_signature($activeLead) : '') ?>" data-wa-lead-feed-version="<?= htmlspecialchars($leadFeedVersion) ?>">
+  <body class="whatsapp-page whatsapp-crm-page" data-wa-initial-view="<?= is_array($activeLead) ? 'thread' : 'inbox' ?>" data-wa-mobile-view="<?= is_array($activeLead) ? 'thread' : 'inbox' ?>" data-wa-active-lead-id="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" data-wa-incoming-signature="<?= htmlspecialchars(is_array($activeLead) ? crm_agent_conversation_signature($activeLead) : '') ?>" data-wa-lead-feed-version="<?= htmlspecialchars($leadFeedVersion) ?>">
     <main class="wa-web-shell" aria-label="Atendimento WhatsApp do CRM">
       <aside class="sidebar" aria-label="Navegação do CRM">
         <a class="brand" href="index.php" aria-label="Início" data-no-navigation-prefetch>
@@ -1665,6 +1662,17 @@ if ($isWaConversationFragment) {
         </label>
 
         <div class="wa-chat-list">
+          <?php if ($agentHandoffs !== []): ?>
+            <details class="wa-agent-queue">
+              <summary>Fila de atendimento humano (<?= count($agentHandoffs) ?>)</summary>
+              <ul>
+                <?php foreach ($agentHandoffs as $handoff): ?>
+                  <li><a href="whatsapp.php?lead=<?= rawurlencode($handoff['id']) ?>"><?= htmlspecialchars($handoff['name']) ?></a>
+                    <small><?= htmlspecialchars((string) $handoff['handoff_reason']) ?></small></li>
+                <?php endforeach; ?>
+              </ul>
+            </details>
+          <?php endif; ?>
           <?php if (count($conversations) === 0): ?>
             <div class="wa-empty-list">
               <strong>Nenhuma conversa</strong>
@@ -1693,6 +1701,9 @@ if ($isWaConversationFragment) {
               <?= whatsapp_page_avatar_markup($lead) ?>
               <span class="wa-chat-summary">
                 <strong><?= htmlspecialchars($leadName) ?></strong>
+                <?php if (($agentModes[crm_normalize_lead_whatsapp((string) $lead['whatsapp'])] ?? '') === 'handoff'): ?>
+                  <small>Aguardando atendimento humano</small>
+                <?php endif; ?>
                 <small><?= htmlspecialchars(whatsapp_page_short_text((string) $conversation['preview'])) ?></small>
               </span>
               <span class="wa-chat-meta">
@@ -2021,6 +2032,11 @@ if ($isWaConversationFragment) {
           return;
         }
 
+        const currentQueue = currentList.querySelector(".wa-agent-queue");
+        const refreshedQueue = refreshedList.querySelector(".wa-agent-queue");
+        if (currentQueue?.open && refreshedQueue) {
+          refreshedQueue.open = true;
+        }
         currentList.replaceWith(refreshedList);
         document.body.dataset.waLeadFeedVersion = refreshedDocument.body.dataset.waLeadFeedVersion
           || inboxFeedVersion;

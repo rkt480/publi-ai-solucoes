@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 require_once __DIR__ . '/lib/whatsapp.php';
+require_once __DIR__ . '/lib/agent.php';
 require_once __DIR__ . '/lib/whatsapp-templates.php';
 
 crm_require_login();
@@ -228,11 +229,13 @@ if ($hasMedia) {
     $mediaPath = (string) $media['tmp_name'];
 }
 
+crm_agent_control($lead, 'pause');
 $result = $hasMedia
     ? crm_whatsapp_send_media($number, $mediaPath, $mimeType, $mediaType, $messageWithSender, $fileName, $replyToMessageId)
     : crm_whatsapp_send_text($number, $messageWithSender, $replyToMessageId);
 
 if (($result['ok'] ?? false) === true) {
+    crm_agent_control($lead, 'human_sent');
     $sentMessageIds = crm_whatsapp_response_message_ids($result);
     $sentCorrelationIds = crm_whatsapp_response_correlation_ids($result);
     $replyIdentifiers = array_values(array_unique(array_merge($sentMessageIds, $sentCorrelationIds)));

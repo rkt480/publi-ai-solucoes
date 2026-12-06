@@ -324,3 +324,40 @@ CREATE TABLE IF NOT EXISTS publi_ai_crm.followup_step_history (
   UNIQUE KEY uniq_lead_flow_order (lead_id, flow_id, step_order),
   INDEX idx_history_lookup (lead_id, flow_id, step_order, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS publi_ai_crm.crm_agent_conversations (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    account_key VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    contact_phone VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    mode VARCHAR(20) NOT NULL DEFAULT 'agent',
+    revision BIGINT UNSIGNED NOT NULL DEFAULT 1,
+    lead_id VARCHAR(32) NULL,
+    last_inbound_at DATETIME NULL,
+    summary TEXT NULL,
+    summary_basis LONGTEXT NULL,
+    summary_at DATETIME NULL,
+    summary_due_at DATETIME NULL,
+    handoff_reason VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL,
+    updated_at DATETIME NOT NULL,
+    UNIQUE KEY uq_crm_agent_conversation (account_key, contact_phone)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS publi_ai_crm.crm_agent_inbox (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    conversation_id BIGINT UNSIGNED NOT NULL,
+    lead_id VARCHAR(32) NOT NULL,
+    message_id VARCHAR(255) COLLATE utf8mb4_bin NOT NULL,
+    conversation_revision BIGINT UNSIGNED NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    outbound_ids TEXT NULL,
+    outbound_hash CHAR(64) NULL,
+    available_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL,
+    UNIQUE KEY uq_crm_agent_message (conversation_id, message_id),
+    KEY idx_crm_agent_inbox_due (status, available_at, id),
+    KEY idx_crm_agent_inbox_lead (lead_id),
+    FOREIGN KEY (conversation_id) REFERENCES publi_ai_crm.crm_agent_conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY (lead_id) REFERENCES publi_ai_crm.leads(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

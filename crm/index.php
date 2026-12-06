@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/lib/agent.php';
 require_once __DIR__ . '/lib/auth.php';
 require_once __DIR__ . '/lib/storage.php';
 require_once __DIR__ . '/lib/settings.php';
@@ -53,6 +54,9 @@ $filtersActive = count(array_filter($filters, static fn(string $value): bool => 
 $exportParams = array_filter($filters, static fn(string $value): bool => $value !== '');
 $exportUrl = 'export.php' . ($exportParams !== [] ? '?' . http_build_query($exportParams) : '');
 $originWithoutSource = '__without_origin__';
+$cardAgent = crm_agent_settings();
+$cardAgentModes = $cardAgent['enabled'] ? crm_agent_modes($filteredLeads) : [];
+
 $leadsByStatus = array_fill_keys(array_keys($statusLabels), []);
 
 foreach ($filteredLeads as $lead) {
@@ -442,7 +446,8 @@ foreach ($filteredLeads as $lead) {
                     <div class="lead-main">
                       <div>
                         <h2><?= htmlspecialchars((string) ($lead['name'] ?? 'Sem nome')) ?></h2>
-                        <p>Vendedor: <?= htmlspecialchars(trim((string) ($lead['assigned_user_name'] ?? '')) !== '' ? (string) $lead['assigned_user_name'] : 'Sem vendedor') ?></p>
+                        <?php $agentAttending = ($cardAgentModes[crm_normalize_lead_whatsapp((string) $lead['whatsapp'])] ?? '') === 'agent'; ?>
+                        <p><?= $agentAttending ? 'Atendimento IA' : 'Vendedor' ?>: <?= htmlspecialchars($agentAttending ? $cardAgent['name'] : (trim((string) ($lead['assigned_user_name'] ?? '')) ?: 'Sem vendedor')) ?></p>
                       </div>
                     </div>
 

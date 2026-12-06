@@ -71,6 +71,41 @@ if (!isset($isWaConversationFragment)) {
             </div>
 
             <?php if (!$isAgency): ?>
+            <?php if ($agentSettings['enabled'] || is_array($activeAgentState)): ?>
+              <?php $agentMode = (string) ($activeAgentState['mode'] ?? 'agent'); ?>
+              <div class="wa-automation-block">
+                <strong><?= htmlspecialchars(!$agentSettings['enabled'] ? 'IA desligada' : match ($agentMode) {
+                    'paused' => 'Atendimento humano',
+                    'handoff' => 'Aguardando atendimento humano',
+                    default => $agentSettings['name'] . ' · IA',
+                }) ?></strong>
+                <?php if ($agentMode === 'handoff' && !empty($activeAgentState['handoff_reason'])): ?>
+                  <p><?= htmlspecialchars((string) $activeAgentState['handoff_reason']) ?></p>
+                <?php endif; ?>
+                <?php if ($agentSettings['enabled']): ?>
+                  <form method="post" action="agent-conversation.php">
+                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
+                    <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) $activeLead['id']) ?>" />
+                    <button class="secondary-action" type="submit" name="action" value="<?= $agentMode === 'agent' ? 'pause' : 'resume' ?>"><?= $agentMode === 'agent' ? 'Pausar IA' : 'Retomar IA' ?></button>
+                  </form>
+                <?php endif; ?>
+                <?php if ($agentQueueSellers !== [] && ($activeAgentState['lead_id'] ?? '') === $activeLead['id']): ?>
+                  <form method="post" action="agent-conversation.php">
+                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
+                    <input type="hidden" name="lead_id" value="<?= htmlspecialchars((string) $activeLead['id']) ?>" />
+                    <label>Distribuir atendimento
+                      <select name="seller_id" required>
+                        <option value="">Selecione o responsável</option>
+                        <?php foreach ($agentQueueSellers as $seller): ?>
+                          <option value="<?= (int) $seller['id'] ?>"><?= htmlspecialchars(crm_user_label($seller)) ?></option>
+                        <?php endforeach; ?>
+                      </select>
+                    </label>
+                    <button class="secondary-action" type="submit" name="action" value="claim">Atribuir atendimento</button>
+                  </form>
+                <?php endif; ?>
+              </div>
+            <?php endif; ?>
             <?php if (!$wa24hOpen): ?>
               <section class="wa-template-picker" data-wa-template-picker>
                 <div class="wa-template-picker-heading"><div><p class="eyebrow">Pilot Status</p><strong>Enviar template aprovado</strong></div><span>Pilot</span></div>
@@ -300,7 +335,17 @@ if (!isset($isWaConversationFragment)) {
           </section>
 
           <section class="wa-lead-block">
-            <h3>Etiquetas e observações do vendedor</h3>
+            <h3>Anotações</h3>
+            <?php if (is_array($activeAgentState)): ?>
+              <div class="wa-agent-summary">
+                <strong>Resumo da IA</strong>
+                <?php if ($activeAgentSummary !== ''): ?>
+                  <p><?= nl2br(htmlspecialchars($activeAgentSummary)) ?></p>
+                <?php else: ?>
+                  <p>Resumo ainda indisponível.</p>
+                <?php endif; ?>
+              </div>
+            <?php endif; ?>
             <form class="wa-side-form" method="post" action="update.php">
               <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars($csrfToken) ?>" />
               <input type="hidden" name="id" value="<?= htmlspecialchars((string) ($activeLead['id'] ?? '')) ?>" />

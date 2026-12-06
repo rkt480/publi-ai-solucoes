@@ -175,7 +175,7 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
                 $note = 'Mensagem enviada via Pilot Status em ' . date('d/m/Y H:i:s') . ":\n" . $description
                     . "\nStatus inicial: aceito pela Pilot Status; aguardando confirmação de entrega."
                     . (isset($ids[0]) ? "\nCRM message ID: " . $ids[0] . "\nCRM message aliases: " . json_encode($ids, JSON_THROW_ON_ERROR) : '');
-                crm_append_lead_note($lead['id'], $note);
+                crm_append_lead_note($lead['id'], $note, false);
                 crm_update_whatsapp_status($lead['id'], 'aguardando');
                 $outbound = $db->prepare('UPDATE crm_agent_inbox SET outbound_ids = :ids WHERE id = :id');
                 $outbound->execute(['ids' => $ids === [] ? null : json_encode($ids, JSON_THROW_ON_ERROR), 'id' => $job['id']]);
@@ -205,7 +205,7 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
         if ($movedTo !== '') {
             // Existing follow-up rules can enroll the lead. The sender defers delivery while IA owns the conversation.
             if ($movedTo === 'followup') {
-                crm_trigger_automatic_followup($lead['id'], (string) $freshLead['status'], $movedTo);
+                crm_trigger_automatic_followup($lead['id'], (string) $freshLead['status'], $movedTo, false);
             }
         }
     } catch (Throwable $error) {
@@ -270,10 +270,11 @@ function crm_agent_retry(array $job, array $lead): void
     }
 }
 
-function crm_agent_process_inbox(array $settings): bool
+function crm_agent_process_inbox(array $settings, ?int $conversationId = null): bool
 {
     $db = crm_db();
-    $job = $db->query(
+    $conversationFilter = $conversationId === null ? '' : ' AND c.id = :conversation_id';
+    $select = $db->prepare(
         "SELECT q.*, c.contact_phone, c.summary, c.summary_basis
          FROM crm_agent_inbox q JOIN crm_agent_conversations c ON c.id = q.conversation_id
          WHERE c.mode = 'agent' AND q.conversation_revision = c.revision
@@ -286,8 +287,11 @@ function crm_agent_process_inbox(array $settings): bool
                WHERE newer.conversation_id = q.conversation_id AND newer.id > q.id
                  AND newer.status IN ('pending','processing','sending')
            ))
+         " . $conversationFilter . "
          ORDER BY q.status = 'sending' DESC, q.available_at, q.id LIMIT 1"
-    )->fetch();
+    );
+    $select->execute($conversationId === null ? [] : ['conversation_id' => $conversationId]);
+    $job = $select->fetch();
     if (!is_array($job)) {
         return false;
     }
@@ -368,4 +372,33 @@ function crm_agent_process_idle_summary(array $settings): bool
     }
 
     return true;
+}
+
+/** Webhook invocations only process the conversation that just received a message. */
+function crm_agent_run_worker(?int $conversationId = null): void
+{
+    $db = crm_db();
+    if ((int) $db->query("SELECT GET_LOCK(CONCAT('crm_agent_', LEFT(SHA2(DATABASE(), 256), 32)), 0)")->fetchColumn() !== 1) {
+        return;
+    }
+
+    try {
+        $startedAt = time();
+        do {
+            crm_reset_settings_cache();
+            $settings = crm_agent_settings();
+            if (!$settings['enabled']) {
+                break;
+            }
+            if ($conversationId !== null) {
+                crm_agent_process_inbox($settings, $conversationId);
+                return;
+            }
+            // Both types of work get a turn even when the message queue stays busy.
+            $messageProcessed = crm_agent_process_inbox($settings);
+            $summaryProcessed = crm_agent_process_idle_summary($settings);
+        } while (($messageProcessed || $summaryProcessed) && time() - $startedAt < 45);
+    } finally {
+        $db->query("SELECT RELEASE_LOCK(CONCAT('crm_agent_', LEFT(SHA2(DATABASE(), 256), 32)))");
+    }
 }

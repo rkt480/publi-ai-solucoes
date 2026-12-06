@@ -2777,7 +2777,7 @@ function crm_notify_lead_reply_push(
     }
 }
 
-function crm_append_lead_note(string $id, string $note): bool
+function crm_append_lead_note(string $id, string $note, bool $applyAccess = true): bool
 {
     $note = trim($note);
 
@@ -2785,7 +2785,7 @@ function crm_append_lead_note(string $id, string $note): bool
         return false;
     }
 
-    $lead = crm_find_lead($id);
+    $lead = crm_find_lead($id, $applyAccess);
 
     if ($lead === null) {
         return false;
@@ -2805,7 +2805,7 @@ function crm_append_lead_note(string $id, string $note): bool
         $firstContactParams['first_contact_at'] = date('Y-m-d H:i:s');
     }
 
-    [$accessSql, $accessParams] = crm_lead_access_sql('leads');
+    [$accessSql, $accessParams] = crm_lead_access_sql('leads', $applyAccess);
     $stmt = crm_db()->prepare(
         'UPDATE leads
         SET notes = CASE
@@ -3347,7 +3347,8 @@ function crm_move_lead(string $id, string $status, array $orders, bool $agent = 
                     $id,
                     'first_contact',
                     'Atendimento iniciado',
-                    'O lead passou a ser atendido no funil.'
+                    'O lead passou a ser atendido no funil.',
+                    $agent ? 'Agente IA' : null
                 );
             }
 
@@ -3366,7 +3367,8 @@ function crm_move_lead(string $id, string $status, array $orders, bool $agent = 
                     $id,
                     'followup_cancelled',
                     'Follow-up interrompido',
-                    'O lead saiu da coluna Follow-up; as próximas mensagens pendentes foram canceladas.'
+                    'O lead saiu da coluna Follow-up; as próximas mensagens pendentes foram canceladas.',
+                    $agent ? 'Agente IA' : null
                 );
             }
         }
@@ -3607,7 +3609,7 @@ function crm_delete_followup_flow(int $id): bool
     return $stmt->rowCount() > 0;
 }
 
-function crm_assign_followup_flow(string $leadId, int $flowId, bool $automatic = false): bool
+function crm_assign_followup_flow(string $leadId, int $flowId, bool $automatic = false, bool $applyAccess = true): bool
 {
     $flow = crm_find_followup_flow($flowId);
 
@@ -3615,7 +3617,7 @@ function crm_assign_followup_flow(string $leadId, int $flowId, bool $automatic =
         return false;
     }
 
-    $lead = crm_find_lead($leadId);
+    $lead = crm_find_lead($leadId, $applyAccess);
 
     if ($lead === null) {
         return false;
@@ -3625,7 +3627,7 @@ function crm_assign_followup_flow(string $leadId, int $flowId, bool $automatic =
     $db->beginTransaction();
 
     try {
-        [$accessSql, $accessParams] = crm_lead_access_sql('leads');
+        [$accessSql, $accessParams] = crm_lead_access_sql('leads', $applyAccess);
         $firstContactSql = (string) ($lead['first_contact_at'] ?? '') === '' ? ', first_contact_at = :first_contact_at' : '';
         $update = $db->prepare(
             'UPDATE leads
@@ -3722,7 +3724,7 @@ function crm_assign_followup_flow(string $leadId, int $flowId, bool $automatic =
     }
 }
 
-function crm_trigger_automatic_followup(string $leadId, string $fromStatus, string $toStatus): array
+function crm_trigger_automatic_followup(string $leadId, string $fromStatus, string $toStatus, bool $applyAccess = true): array
 {
     if ($toStatus !== 'followup' || $fromStatus === $toStatus) {
         return [
@@ -3760,7 +3762,7 @@ function crm_trigger_automatic_followup(string $leadId, string $fromStatus, stri
         ];
     }
 
-    if (!crm_assign_followup_flow($leadId, $flowId, true)) {
+    if (!crm_assign_followup_flow($leadId, $flowId, true, $applyAccess)) {
         return [
             'ok' => false,
             'triggered' => false,

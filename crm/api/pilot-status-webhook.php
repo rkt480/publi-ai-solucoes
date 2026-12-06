@@ -173,6 +173,7 @@ if ($incomingMessages === [] && $outgoingMessages === []) {
 
 $results = [];
 $agentQueueFailed = false;
+$agentConversationId = null;
 
 foreach ($incomingMessages as $incoming) {
     $whatsapp = (string) ($incoming['number'] ?? '');
@@ -381,7 +382,8 @@ foreach ($incomingMessages as $incoming) {
     }
 
     try {
-        crm_agent_enqueue_pilot_message($lead, $incoming);
+        $queuedConversationId = crm_agent_enqueue_pilot_message($lead, $incoming);
+        $agentConversationId ??= $queuedConversationId;
     } catch (Throwable $error) {
         $agentQueueFailed = true;
         pilot_status_log('Não foi possível enfileirar a mensagem do agente.', [
@@ -550,3 +552,26 @@ echo json_encode([
     'processed' => count($results),
     'results' => $results,
 ]);
+
+// Only start background work once the provider has received its response.
+// The scheduled worker handles busy queues and servers without this SAPI function.
+if ($agentConversationId !== null && !$agentQueueFailed) {
+    $finishRequest = function_exists('fastcgi_finish_request') ? 'fastcgi_finish_request'
+        : (function_exists('litespeed_finish_request') ? 'litespeed_finish_request' : null);
+    if ($finishRequest !== null) {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        ignore_user_abort(true);
+        if ($finishRequest()) {
+            try {
+                require_once dirname(__DIR__) . '/lib/agent-worker.php';
+                // Match the queue delay so short bursts are processed together.
+                sleep(CRM_AGENT_BATCH_SECONDS);
+                crm_agent_run_worker($agentConversationId);
+            } catch (Throwable $error) {
+                error_log('Agente CRM: o cron retomará o processamento da fila após falha no disparo pelo webhook.');
+            }
+        }
+    }
+}

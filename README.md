@@ -119,4 +119,4 @@ Adicione o processador à rotina do servidor, com o mesmo PHP e o mesmo usuário
 * * * * * /caminho/do/php /caminho/do/crm/run-agent.php
 ```
 
-O processador fica ocioso enquanto o agente estiver desligado. O webhook do Pilot Status precisa estar configurado no CRM. Para anexos que o Pilot serve por um domínio HTTPS de mídia separado, informe esse domínio no painel. O agente aceita áudios, imagens e PDFs de até 10 MB por arquivo. Se o arquivo não puder ser lido, o agente pode pedir outra versão ou encaminhar à equipe.
+Em servidores com LiteSpeed ou PHP-FPM, o webhook inicia o processamento após confirmar o recebimento e aguardar três segundos para agrupar mensagens. O cron continua processando itens que ficaram na fila, novas tentativas e resumos por inatividade. O processador fica ocioso enquanto o agente estiver desligado. O webhook do Pilot Status precisa estar configurado no CRM. Para anexos que o Pilot serve por um domínio HTTPS de mídia separado, informe esse domínio no painel. O agente aceita áudios, imagens e PDFs de até 10 MB por arquivo. Se o arquivo não puder ser lido, o agente pode pedir outra versão ou encaminhar à equipe.

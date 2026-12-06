@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/storage.php';
 
+const CRM_AGENT_BATCH_SECONDS = 3;
+
 function crm_agent_settings(?array $settings = null): array
 {
     $settings ??= crm_read_settings();
@@ -54,11 +56,11 @@ function crm_agent_lock_conversation(PDO $db, string $phone): array
 }
 
 /** Store a reference to the message already persisted in the lead history. */
-function crm_agent_enqueue_pilot_message(array $lead, array $incoming): void
+function crm_agent_enqueue_pilot_message(array $lead, array $incoming): ?int
 {
     $settings = crm_agent_settings();
     if (!$settings['enabled'] || !empty($incoming['historical']) || !empty($incoming['from_me'])) {
-        return;
+        return null;
     }
 
     $messageId = trim((string) ($incoming['id'] ?? ''));
@@ -66,7 +68,7 @@ function crm_agent_enqueue_pilot_message(array $lead, array $incoming): void
     $leadId = (string) ($lead['id'] ?? '');
     if ($messageId === '' || strlen($messageId) > 255 || preg_match('/[\x00-\x1F\x7F]/', $messageId) === 1
         || $phone === '' || strlen($phone) > 40 || $leadId === '') {
-        return;
+        return null;
     }
 
     $db = crm_db();
@@ -75,15 +77,16 @@ function crm_agent_enqueue_pilot_message(array $lead, array $incoming): void
         $state = crm_agent_lock_conversation($db, $phone);
         $exists = $db->prepare('SELECT id FROM crm_agent_inbox WHERE conversation_id = :id AND message_id = :message');
         $exists->execute(['id' => $state['id'], 'message' => $messageId]);
-        if ($exists->fetchColumn() === false) {
+        $inserted = $exists->fetchColumn() === false;
+        if ($inserted) {
             $enqueue = $db->prepare(
                 'INSERT INTO crm_agent_inbox
                     (conversation_id, lead_id, message_id, conversation_revision, status, available_at, created_at)
-                 VALUES (:id, :lead, :message, :revision, :status, TIMESTAMPADD(SECOND, 3, UTC_TIMESTAMP()), UTC_TIMESTAMP())'
+                 VALUES (:id, :lead, :message, :revision, :status, TIMESTAMPADD(SECOND, :delay, UTC_TIMESTAMP()), UTC_TIMESTAMP())'
             );
             $enqueue->execute([
                 'id' => $state['id'], 'lead' => $leadId, 'message' => $messageId,
-                'revision' => $state['revision'], 'status' => $state['mode'] === 'agent' ? 'pending' : 'held',
+                'delay' => CRM_AGENT_BATCH_SECONDS, 'revision' => $state['revision'], 'status' => $state['mode'] === 'agent' ? 'pending' : 'held',
             ]);
             $update = $db->prepare(
                 'UPDATE crm_agent_conversations SET lead_id = :lead, last_inbound_at = UTC_TIMESTAMP(),
@@ -94,6 +97,7 @@ function crm_agent_enqueue_pilot_message(array $lead, array $incoming): void
             $update->execute(['lead' => $leadId, 'minutes' => $settings['summary_idle_minutes'], 'id' => $state['id']]);
         }
         $db->commit();
+        return $inserted && $state['mode'] === 'agent' ? (int) $state['id'] : null;
     } catch (Throwable $error) {
         $db->rollBack();
         throw $error;

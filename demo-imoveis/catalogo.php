@@ -7,13 +7,24 @@ const DEMO_CATALOG = DEMO_DATA . '/demo-imoveis.json';
 
 function demo_catalog(): array
 {
-    $path = is_file(DEMO_CATALOG) ? DEMO_CATALOG : __DIR__ . '/amostra.json';
-    return json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+    $sample = json_decode((string) file_get_contents(__DIR__ . '/amostra.json'), true, 512, JSON_THROW_ON_ERROR);
+    if (!is_file(DEMO_CATALOG)) {
+        return $sample;
+    }
+
+    $galleryByCode = array_column($sample, 'galeria', 'codigo');
+    $items = json_decode((string) file_get_contents(DEMO_CATALOG), true, 512, JSON_THROW_ON_ERROR);
+    foreach ($items as &$item) {
+        $item['galeria'] ??= $galleryByCode[$item['codigo']] ?? [];
+    }
+    unset($item);
+
+    return $items;
 }
 
 function demo_photo_path(string $file): ?string
 {
-    if (preg_match('/^amostra-([0-9]{7}\.[0-9]{3})\.jpg$/D', $file, $matches)) {
+    if (preg_match('/^amostra-([0-9]{7}\.[0-9]{3}(?:-[1-3])?)\.jpg$/D', $file, $matches)) {
         $path = __DIR__ . '/fotos/' . $matches[1] . '.jpg';
         return is_file($path) ? $path : null;
     }

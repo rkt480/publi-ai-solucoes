@@ -50,6 +50,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
         }
 
         $item['foto'] = $items[$item['codigo']]['foto'] ?? '';
+        $item['galeria'] = $items[$item['codigo']]['galeria'] ?? [];
         $upload = $_FILES['foto'] ?? [];
         if (($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
             $extensions = ['image/jpeg' => 'jpg', 'image/png' => 'png'];
@@ -117,6 +118,7 @@ $selected = is_string($_GET['editar'] ?? null) ? (array_column($items, null, 'co
 header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;border-bottom:1px solid #ccd5cb;padding-bottom:18px;margin-bottom:26px}h1,h2,p{margin:0 0 10px}h1{font:clamp(2rem,5vw,3.4rem) Georgia,serif}h2{font-size:1.25rem}a{color:#215e45}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}article,form{background:white;border:1px solid #dce2d9;border-radius:14px;overflow:hidden}article img{display:block;width:100%;height:170px;object-fit:cover}.body,form{padding:19px}.meta,label{color:#426053}.price{font-size:1.25rem;font-weight:700}form{margin-top:26px}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin:16px 0}label{display:grid;gap:4px}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;padding:8px;border:1px solid #b8c7ba;border-radius:6px;background:white;color:#1b2c25}textarea{min-height:90px}button{margin-top:12px;padding:9px 15px;background:#215e45;color:white;border:0;border-radius:6px;cursor:pointer}.error{color:#8a2218}
+.galeria{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:6px 6px 0}.galeria a{display:block;min-width:0}.galeria img{height:auto;aspect-ratio:4/3;border-radius:5px}
 </style>
 </head>
 <body><main>
@@ -126,6 +128,14 @@ header{display:flex;justify-content:space-between;align-items:center;flex-wrap:w
 <article>
 <?php $photo = demo_photo_path($item['foto']) ? 'consulta.php?foto=' . rawurlencode($item['foto']) : $item['foto_url']; ?>
 <?php if ($photo !== ''): ?><img src="<?= esc($photo) ?>" alt="<?= esc($item['titulo']) ?>" loading="lazy"><?php endif; ?>
+<?php if (!empty($item['galeria'])): ?>
+<div class="galeria" role="group" aria-label="<?= esc('Galeria de ' . $item['titulo']) ?>">
+<?php foreach ($item['galeria'] as $index => $galleryPhoto): ?>
+<?php $galleryUrl = 'consulta.php?foto=' . rawurlencode($galleryPhoto); ?>
+<a href="<?= esc($galleryUrl) ?>" target="_blank" rel="noopener"><img src="<?= esc($galleryUrl) ?>" alt="<?= esc('Foto adicional ' . ($index + 1) . ' de ' . $item['titulo']) ?>" loading="lazy"></a>
+<?php endforeach; ?>
+</div>
+<?php endif; ?>
 <div class="body">
 <p class="meta"><?= esc($item['bairro']) ?> · <?= esc($item['quartos']) ?> quartos · <?= esc($item['codigo']) ?></p>
 <h2><?= esc($item['titulo']) ?></h2>

@@ -874,7 +874,7 @@ function whatsapp_page_preview_for_lead(array $lead): string
             }
 
             if (str_contains($block, '[crm_media]')) {
-                return str_contains($block, 'Mídia enviada') ? 'Mídia enviada' : 'Mídia recebida';
+                return whatsapp_page_is_outgoing_history_block($block) ? 'Mídia enviada' : 'Mídia recebida';
             }
 
             $preview = preg_replace('/^[^\r\n]*(?:\R|$)/u', '', $block, 1) ?? $block;
@@ -1029,7 +1029,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
                 }
             }
 
-            if (preg_match('/^Mídia enviada (?:via|pelo) (.+) em ([0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}(?::[0-9]{2})?):\R\[crm_media\]([^\r\n]+)(?:\R(.*))?$/su', $block, $match) === 1) {
+            if (preg_match('/^(?:Mídia|Mensagem) enviada (?:via|pelo) (.+) em ([0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}(?::[0-9]{2})?):\R\[crm_media\]([^\r\n]+)(?:\R(.*))?$/su', $block, $match) === 1) {
                 $media = json_decode((string) $match[3], true);
 
                 if (is_array($media) && whatsapp_page_media_url((string) ($media['url'] ?? '')) !== '') {

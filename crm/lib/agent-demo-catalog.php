@@ -2,15 +2,67 @@
 
 declare(strict_types=1);
 
-function crm_agent_demo_catalog(): ?array
+function crm_agent_demo_catalog_url_is_valid(string $url): bool
 {
-    $url = trim(getenv('CRM_DEMO_CATALOG_URL') ?: '');
+    if (strlen($url) > 500 || !filter_var($url, FILTER_VALIDATE_URL)) {
+        return false;
+    }
+    $parts = parse_url($url);
+    if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])
+        || isset($parts['query']) || isset($parts['fragment'])
+        || preg_match('#^(?:/[a-zA-Z0-9_-]+)*/demo-imoveis/consulta\.php$#D', $parts['path'] ?? '') !== 1) {
+        return false;
+    }
+
+    $host = strtolower($parts['host'] ?? '');
+    if (in_array($host, ['localhost', '127.0.0.1'], true)) {
+        return ($parts['scheme'] ?? '') === 'http' && ($parts['port'] ?? 80) === 80;
+    }
+
+    return ($parts['scheme'] ?? '') === 'https' && ($parts['port'] ?? 443) === 443
+        && preg_match('/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/D', $host) === 1;
+}
+
+function crm_agent_demo_catalog_url(array $settings): string
+{
+    return trim((string) ($settings['demo_catalog_url'] ?? (getenv('CRM_DEMO_CATALOG_URL') ?: '')));
+}
+
+function crm_agent_demo_catalog(?array $settings = null): ?array
+{
+    $settings ??= crm_read_settings();
+    $url = crm_agent_demo_catalog_url($settings);
     if ($url === '') {
         return null;
     }
 
+    $resolve = [];
+    if (isset($settings['demo_catalog_url'])) {
+        if (!crm_agent_demo_catalog_url_is_valid($url)) {
+            return [];
+        }
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        if (in_array($host, ['localhost', '127.0.0.1'], true)) {
+            $resolve[] = $host . ':80:127.0.0.1';
+        } else {
+            $addresses = gethostbynamel($host) ?: [];
+            foreach ($addresses as $address) {
+                if (!filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE)) {
+                    return [];
+                }
+            }
+            if ($addresses === []) {
+                return [];
+            }
+            $resolve[] = $host . ':443:' . $addresses[0];
+        }
+    }
+
     $body = '';
     $curl = curl_init($url);
+    if ($resolve !== []) {
+        curl_setopt_array($curl, [CURLOPT_RESOLVE => $resolve, CURLOPT_NOPROXY => '*']);
+    }
     curl_setopt_array($curl, [
         CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         CURLOPT_FOLLOWLOCATION => false,

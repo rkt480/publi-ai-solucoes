@@ -9,6 +9,7 @@ require_once __DIR__ . '/lib/push.php';
 require_once __DIR__ . '/lib/openai-coach.php';
 require_once __DIR__ . '/lib/lead-webhook-diagnostics.php';
 require_once __DIR__ . '/lib/agent.php';
+require_once __DIR__ . '/lib/agent-demo-catalog.php';
 
 crm_require_admin();
 
@@ -70,6 +71,10 @@ if (
 if ($leadWebhookToken !== '' && $leadWebhookBaseUrl !== '') {
     $leadWebhookUrl = $leadWebhookBaseUrl . '/api/lead-webhook.php?token=' . rawurlencode($leadWebhookToken);
 }
+$catalogMode = ($_GET['webhook'] ?? '') === 'get';
+$catalogUrl = crm_agent_demo_catalog_url($settings);
+$catalogExample = preg_replace('#/crm$#D', '', $leadWebhookBaseUrl) . '/demo-imoveis/consulta.php';
+
 $googleCalendarErrorMessages = [
     'missing_config' => 'Informe o Client ID e o Client Secret antes de conectar o Google Agenda.',
     'invalid_state' => 'A conexão com o Google expirou. Tente conectar novamente.',
@@ -135,6 +140,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } catch (Throwable $tokenError) {
                 $error = 'Não foi possível gerar o link do webhook. Tente novamente.';
             }
+        }
+    }
+
+    if ($settingsSection === 'demo_catalog') {
+        $catalogMode = true;
+        $catalogUrl = trim(is_string($_POST['demo_catalog_url'] ?? null) ? $_POST['demo_catalog_url'] : '');
+        if ($catalogUrl !== '' && !crm_agent_demo_catalog_url_is_valid($catalogUrl)) {
+            $error = 'Informe a URL HTTPS completa do endpoint demo-imoveis/consulta.php. No XAMPP local, use http://localhost.';
+        } else {
+            $settings['demo_catalog_url'] = $catalogUrl;
         }
     }
 
@@ -313,7 +328,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($error === '' && $settingsSection !== 'agent_simulation') {
         crm_write_settings($settings);
-        header('Location: settings.php?saved=1');
+        header('Location: settings.php?saved=1' . ($settingsSection === 'demo_catalog' ? '&webhook=get#integracao-webhook' : ''));
         exit;
     }
 }
@@ -501,17 +516,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
               </section>
 
-              <section class="automation-card integration-card">
+              <section class="automation-card integration-card" id="integracao-webhook">
                 <header class="integration-card-header">
                   <span class="integration-icon" aria-hidden="true">↗</span>
                   <div>
-                    <p class="integration-kicker">Entrada de leads</p>
-                    <h2>Webhook da landing page</h2>
+                    <p class="integration-kicker">Integrações</p>
+                    <h2>Webhook</h2>
                   </div>
-                  <span class="integration-status <?= $leadWebhookUrl !== '' ? 'is-active' : '' ?>">
-                    <?= $leadWebhookUrl !== '' ? 'Configurado' : 'Inativo' ?>
-                  </span>
                 </header>
+                <div class="flow-form">
+                  <label>
+                    Método
+                    <select data-webhook-method aria-controls="webhook-post webhook-get">
+                      <option value="post" <?= $catalogMode ? '' : 'selected' ?>>POST — Receber leads (RD Station e landing page)</option>
+                      <option value="get" <?= $catalogMode ? 'selected' : '' ?>>GET — Consultar imóveis pela IA</option>
+                    </select>
+                  </label>
+                </div>
+                <div id="webhook-get" <?= $catalogMode ? '' : 'hidden' ?>>
+                  <form class="flow-form" method="post">
+                    <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
+                    <input type="hidden" name="settings_section" value="demo_catalog" />
+                    <label>
+                      URL de consulta do catálogo (GET)
+                      <input type="url" name="demo_catalog_url" maxlength="500" value="<?= htmlspecialchars($catalogUrl, ENT_QUOTES, 'UTF-8') ?>" placeholder="<?= htmlspecialchars($catalogExample, ENT_QUOTES, 'UTF-8') ?>" />
+                    </label>
+                    <small class="settings-help">Cole o link que termina em <code>demo-imoveis/consulta.php</code>. Para desativar a consulta, salve o campo vazio.</small>
+                    <button class="integration-save" type="submit">Salvar URL de consulta</button>
+                  </form>
+                </div>
+                <div id="webhook-post" <?= $catalogMode ? 'hidden' : '' ?>>
                 <p class="integration-description">Compartilhe o endpoint com o desenvolvedor da landing page. O servidor do site deve enviar cada cadastro ao CRM por uma requisição POST.</p>
 
                 <?php if ($leadWebhookUrl !== ''): ?>
@@ -571,6 +605,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                       </table>
                     </div>
                   <?php endif; ?>
+                </div>
                 </div>
               </section>
 
@@ -933,6 +968,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </div>
     <script src="./assets/crm-navigation.js?v=20260812-fast-navigation-v3"></script>
     <script>
+      document.querySelector('[data-webhook-method]')?.addEventListener('change', (event) => {
+        const method = event.currentTarget.value;
+        document.getElementById('webhook-post').hidden = method !== 'post';
+        document.getElementById('webhook-get').hidden = method !== 'get';
+      });
+
       document.querySelector('[data-copy-lead-webhook]')?.addEventListener('click', async (event) => {
         const button = event.currentTarget;
         const input = document.querySelector('[data-lead-webhook-url]');

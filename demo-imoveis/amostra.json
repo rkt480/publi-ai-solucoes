@@ -1,0 +1,41 @@
+[
+  {
+    "codigo": "1201274.001",
+    "titulo": "Merano Residenziale — apartamento 75",
+    "tipo": "Apartamento",
+    "bairro": "Centro",
+    "quartos": 3,
+    "valor": 948000,
+    "descricao": "Venda em Ponta Grossa. 1 suíte, 2 vagas, 102,87 m² privativos e sacada com churrasqueira. O anúncio contém imagens ilustrativas. Mobiliário não incluso.",
+    "anuncio": "https://imobiliariamoron.com.br/imovel/1201274.001/apartamento-padrao-3-dormitorios-centro-ponta-grossa-PR",
+    "video": "https://www.youtube.com/watch?v=d_lRZ0b3qtg",
+    "foto": "amostra-1201274.001.jpg",
+    "foto_url": "https://static.kazullo.com.br/120/photos/properties/1201274/lres/Gemini_Generated_Image_f1ldiuf1ldiuf1ld_card.webp"
+  },
+  {
+    "codigo": "1201939.001",
+    "titulo": "Casa no Condomínio Parque Bosque Mistral",
+    "tipo": "Casa",
+    "bairro": "Jardim Carvalho",
+    "quartos": 2,
+    "valor": 1050000,
+    "descricao": "Casa térrea à venda em Ponta Grossa, com 2 vagas e 142,11 m² de área construída. Imagens ilustrativas. Móveis não inclusos.",
+    "anuncio": "https://imobiliariamoron.com.br/imovel/1201939.001/casa-condominio-2-dormitorios-jardim-carvalho-ponta-grossa-PR",
+    "video": "",
+    "foto": "amostra-1201939.001.jpg",
+    "foto_url": "https://static.kazullo.com.br/120/photos/properties/1201939/lres/whatsapp-product-2026-11-12-at-18-03-10_card.webp"
+  },
+  {
+    "codigo": "1200159.001",
+    "titulo": "New Garden — apartamento 21",
+    "tipo": "Apartamento",
+    "bairro": "Jardim Carvalho",
+    "quartos": 3,
+    "valor": 1093000,
+    "descricao": "Venda em Ponta Grossa. 1 suíte, 2 vagas, 145,12 m² privativos e piscina aquecida no condomínio. Vídeo com imagens ilustrativas. Mobiliário não incluso.",
+    "anuncio": "https://imobiliariamoron.com.br/imovel/1200159.001",
+    "video": "https://www.youtube.com/watch?v=8YRCHCwf9u8",
+    "foto": "amostra-1200159.001.jpg",
+    "foto_url": "https://images.sysone.com.br/120/fotos/imoveis/1200159/web/eyJidWNrZXQiOiJpbW9ibGFuZC1waWN0dXJlcy12MiIsImtleSI6IkJXRTkyZ2J4LzVQZTRBcGw2L2M0MDJmZjViLTg3MWYtNDgzZS05OTQxLWViM2U4MjhmYzczZS5qcGVnIn0.jpg"
+  }
+]

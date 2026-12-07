@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/agent-openai.php';
+require_once __DIR__ . '/agent-demo-catalog.php';
 require_once __DIR__ . '/push.php';
 
 /** @return array{input: array, basis: array} */
@@ -88,10 +89,12 @@ function crm_agent_notify_handoff(array $lead, string $reason): void
 }
 
 /** Execute only a validated model decision. A prior durable "sending" marker prevents a crash from resending. */
-function crm_agent_dispatch(array $job, array $lead, array $decision, array $basis, ?string $voicePath = null): void
+function crm_agent_dispatch(array $job, array $lead, array $decision, array $basis, ?string $voicePath = null, ?string $photoPath = null): void
 {
     $db = crm_db();
     $reply = (string) $decision['reply'];
+    $photoCaption = mb_substr($reply, 0, 1024);
+    $outboundText = $photoPath === null ? $reply : $photoCaption;
     $phone = crm_normalize_lead_whatsapp((string) $lead['whatsapp']);
     $notify = '';
     $db->beginTransaction();
@@ -126,7 +129,7 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
         } elseif ($reply !== '') {
             $mark = $db->prepare("UPDATE crm_agent_inbox SET status = 'sending', outbound_hash = :hash,
                 available_at = TIMESTAMPADD(MINUTE, 3, UTC_TIMESTAMP()) WHERE id = :id");
-            $mark->execute(['hash' => hash('sha256', $voicePath === null ? trim($reply) : 'Áudio enviado pelo WhatsApp Business App.'), 'id' => $job['id']]);
+            $mark->execute(['hash' => hash('sha256', $voicePath === null ? trim($outboundText) : 'Áudio enviado pelo WhatsApp Business App.'), 'id' => $job['id']]);
             $db->commit();
 
             // Reacquire the conversation lock and check for human intervention after persisting the intent.
@@ -148,8 +151,14 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
                 return;
             }
 
-            $result = $voicePath === null ? pilot_status_send_text($phone, $reply)
-                : pilot_status_send_media($phone, $voicePath, 'audio/mpeg', 'audio', '', 'resposta.mp3');
+            $photoMime = $photoPath !== null ? mime_content_type($photoPath) : null;
+            $photoName = $photoMime === 'image/png' ? 'imovel.png' : 'imovel.jpg';
+            if ($photoPath !== null) {
+                $result = pilot_status_send_media($phone, $photoPath, $photoMime, 'image', $photoCaption, $photoName);
+            } else {
+                $result = $voicePath === null ? pilot_status_send_text($phone, $reply)
+                    : pilot_status_send_media($phone, $voicePath, 'audio/mpeg', 'audio', '', 'resposta.mp3');
+            }
             if (($result['ok'] ?? false) !== true) {
                 if (preg_match('/^Pilot Status HTTP 429\b/', (string) ($result['error'] ?? '')) === 1 && (int) $job['attempts'] < 3) {
                     $retry = $db->prepare("UPDATE crm_agent_inbox SET status = 'pending', outbound_hash = NULL, available_at = TIMESTAMPADD(SECOND, 45, UTC_TIMESTAMP()) WHERE id = :id");
@@ -163,7 +172,16 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
             } else {
                 $ids = array_values(array_unique(array_merge(crm_whatsapp_response_message_ids($result), crm_whatsapp_response_correlation_ids($result))));
                 $description = $reply;
-                if ($voicePath !== null) {
+                if ($photoPath !== null) {
+                    $description = $photoCaption;
+                    $stored = pilot_status_store_crm_media_file($photoPath, $photoMime, $photoName);
+                    if (($stored['ok'] ?? false) === true) {
+                        $description = '[crm_media]' . json_encode([
+                            'url' => $stored['url'], 'type' => 'image', 'mime_type' => $photoMime,
+                            'caption' => $photoCaption, 'crm_message_id' => $ids[0] ?? '', 'crm_message_id_aliases' => $ids,
+                        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n" . $photoCaption;
+                    }
+                } elseif ($voicePath !== null) {
                     $stored = pilot_status_store_crm_media_file($voicePath, 'audio/mpeg', 'resposta.mp3');
                     if (($stored['ok'] ?? false) === true) {
                         $description = '[crm_media]' . json_encode([
@@ -316,13 +334,18 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
     }
     $job['attempts']++;
     $voice = null;
+    $photo = null;
     try {
         $ids = $db->prepare("SELECT message_id FROM crm_agent_inbox WHERE conversation_id = :id
             AND id <= :job AND status IN ('pending','processing') ORDER BY id DESC LIMIT 25");
         $ids->execute(['id' => $job['conversation_id'], 'job' => $job['id']]);
         $context = crm_agent_context($job, crm_agent_history($job['contact_phone']), $ids->fetchAll(PDO::FETCH_COLUMN));
-        $decision = crm_agent_model_decision($settings, $context['input']);
-        if ($decision['format'] === 'audio' && $decision['reply'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
+        $catalog = crm_agent_demo_catalog();
+        $decision = crm_agent_model_decision($settings, $context['input'], false, $catalog);
+        if ($decision['property_photo'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
+            $photo = crm_agent_demo_photo($catalog[$decision['property_photo']]);
+        }
+        if ($photo === null && $decision['format'] === 'audio' && $decision['reply'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
             $bytes = crm_agent_audio_request('speech', [
                 'model' => 'gpt-4o-mini-tts', 'voice' => 'alloy', 'input' => $decision['reply'], 'response_format' => 'mp3',
             ], false);
@@ -332,13 +355,16 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
                 throw new RuntimeException('Não foi possível preparar a resposta em áudio.');
             }
         }
-        crm_agent_dispatch($job, $lead, $decision, $context['basis'], $voice);
+        crm_agent_dispatch($job, $lead, $decision, $context['basis'], $voice, $photo);
     } catch (Throwable $error) {
         error_log('Agente CRM: falha ao processar a fila #' . (int) $job['id'] . ' (' . get_class($error) . ').');
         crm_agent_retry($job, $lead);
     } finally {
         if ($voice !== null) {
             unlink($voice);
+        }
+        if ($photo !== null) {
+            unlink($photo);
         }
     }
 

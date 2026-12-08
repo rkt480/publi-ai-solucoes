@@ -720,47 +720,6 @@ function whatsapp_page_is_technical_delivery_note(string $text): bool
  *
  * @return list<string>
  */
-function whatsapp_page_note_blocks(string $notes): array
-{
-    $recordStart = '(?:Resposta automática fora do horário enviada via|Observação do CRM em|Mensagem recebida pelo provedor anterior|Mensagem recebida pela Meta Cloud API|Mensagem recebida pela Pilot Status|Mídia recebida pela Pilot Status|Mídia enviada (?:via|pelo)|Mensagem enviada (?:via|pelo)|Template .+ enviado via|Falha ao enviar via|Pilot Status evento:)';
-    $blocks = [];
-
-    // A resposta fora do horário pode conter parágrafos separados por linhas
-    // em branco. Só considere uma linha em branco como separador quando o
-    // próximo bloco começar com um marcador conhecido do CRM.
-    $groups = preg_split('/(?:\R){2,}(?=^' . $recordStart . ')/mu', trim($notes)) ?: [];
-
-    foreach ($groups as $group) {
-        $group = trim($group);
-
-        if (preg_match('/^Resposta automática fora do horário enviada via /iu', $group) === 1) {
-            if ($group !== '') {
-                $blocks[] = $group;
-            }
-
-            continue;
-        }
-
-        foreach (preg_split('/(?:\R){2,}/u', $group) ?: [] as $legacyGroup) {
-            $legacyGroup = trim($legacyGroup);
-
-            if ($legacyGroup === '') {
-                continue;
-            }
-
-            foreach (preg_split('/(?=^' . $recordStart . ')/mu', $legacyGroup) ?: [] as $block) {
-                $block = trim($block);
-
-                if ($block !== '') {
-                    $blocks[] = $block;
-                }
-            }
-        }
-    }
-
-    return $blocks;
-}
-
 function whatsapp_page_compare_messages(array $a, array $b): int
 {
     $sameLead = (string) ($a['_lead_id'] ?? '') !== ''
@@ -864,7 +823,7 @@ function whatsapp_page_preview_for_lead(array $lead): string
     $notes = trim((string) ($lead['notes'] ?? ''));
 
     if ($notes !== '') {
-        $blocks = whatsapp_page_note_blocks($notes);
+        $blocks = crm_whatsapp_history_blocks($notes);
 
         for ($index = count($blocks) - 1; $index >= 0; $index--) {
             $block = trim((string) ($blocks[$index] ?? ''));
@@ -918,7 +877,7 @@ function whatsapp_page_messages_for_lead(array $lead): array
     $replyMessageIdAliasesById = [];
 
     if ($notes !== '') {
-        $noteBlocks = whatsapp_page_note_blocks($notes);
+        $noteBlocks = crm_whatsapp_history_blocks($notes);
         $outgoingHistoryMinuteKeys = whatsapp_page_outgoing_history_minute_keys($noteBlocks);
 
         foreach ($noteBlocks as $block) {

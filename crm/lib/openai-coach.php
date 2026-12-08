@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/settings.php';
+require_once __DIR__ . '/whatsapp-history.php';
 
 function crm_openai_coach_default_prompt(): string
 {
@@ -297,7 +298,7 @@ function crm_openai_coach_conversation_messages(array $lead): array
         return $messages;
     }
 
-    $blocks = preg_split('/(?:\R){2,}/u', $notes) ?: [];
+    $blocks = crm_whatsapp_history_blocks($notes);
 
     foreach ($blocks as $block) {
         $block = trim($block);

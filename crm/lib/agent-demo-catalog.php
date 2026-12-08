@@ -132,3 +132,31 @@ function crm_agent_demo_photo(array $item): ?string
     unlink($path);
     return null;
 }
+
+
+/** @return list<string> */
+function crm_agent_demo_photos(array $item, string $selection): array
+{
+    if ($selection !== 'galeria') {
+        $cover = crm_agent_demo_photo($item);
+        return $cover === null ? [] : [$cover];
+    }
+
+    $paths = [];
+    $gallery = is_array($item['galeria'] ?? null) ? $item['galeria'] : [];
+    $seen = [(string) ($item['foto'] ?? '') => true];
+    foreach ($gallery as $file) {
+        if (!is_string($file) || isset($seen[$file])) {
+            continue;
+        }
+        $seen[$file] = true;
+        $path = crm_agent_demo_photo(['foto' => $file]);
+        if ($path !== null) {
+            $paths[] = $path;
+        }
+        if (count($paths) === 3) {
+            break;
+        }
+    }
+    return $paths;
+}

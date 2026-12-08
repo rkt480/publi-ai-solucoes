@@ -89,12 +89,12 @@ function crm_agent_notify_handoff(array $lead, string $reason): void
 }
 
 /** Execute only a validated model decision. A prior durable "sending" marker prevents a crash from resending. */
-function crm_agent_dispatch(array $job, array $lead, array $decision, array $basis, ?string $voicePath = null, ?string $photoPath = null): void
+function crm_agent_dispatch(array $job, array $lead, array $decision, array $basis, ?string $voicePath = null, array $photoPaths = []): void
 {
     $db = crm_db();
     $reply = (string) $decision['reply'];
     $photoCaption = mb_substr($reply, 0, 1024);
-    $outboundText = $photoPath === null ? $reply : $photoCaption;
+    $outboundText = $photoPaths === [] ? $reply : $photoCaption;
     $phone = crm_normalize_lead_whatsapp((string) $lead['whatsapp']);
     $notify = '';
     $db->beginTransaction();
@@ -151,52 +151,59 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
                 return;
             }
 
-            $photoMime = $photoPath !== null ? mime_content_type($photoPath) : null;
-            $photoName = $photoMime === 'image/png' ? 'imovel.png' : 'imovel.jpg';
-            if ($photoPath !== null) {
-                $result = pilot_status_send_media($phone, $photoPath, $photoMime, 'image', $photoCaption, $photoName);
-            } else {
-                $result = $voicePath === null ? pilot_status_send_text($phone, $reply)
-                    : pilot_status_send_media($phone, $voicePath, 'audio/mpeg', 'audio', '', 'resposta.mp3');
-            }
-            if (($result['ok'] ?? false) !== true) {
-                if (preg_match('/^Pilot Status HTTP 429\b/', (string) ($result['error'] ?? '')) === 1 && (int) $job['attempts'] < 3) {
-                    $retry = $db->prepare("UPDATE crm_agent_inbox SET status = 'pending', outbound_hash = NULL, available_at = TIMESTAMPADD(SECOND, 45, UTC_TIMESTAMP()) WHERE id = :id");
-                    $retry->execute(['id' => $job['id']]);
-                    $db->commit();
-                    return;
-                }
-                $notify = 'Envio da IA não confirmado pelo Pilot Status. Verifique a conversa antes de responder.';
-                crm_agent_finish_jobs($db, $job, 'uncertain');
-                crm_agent_handoff_locked($db, $job, $freshLead, $notify);
-            } else {
-                $ids = array_values(array_unique(array_merge(crm_whatsapp_response_message_ids($result), crm_whatsapp_response_correlation_ids($result))));
-                $description = $reply;
-                if ($photoPath !== null) {
-                    $description = $photoCaption;
-                    $stored = pilot_status_store_crm_media_file($photoPath, $photoMime, $photoName);
-                    if (($stored['ok'] ?? false) === true) {
-                        $description = '[crm_media]' . json_encode([
-                            'url' => $stored['url'], 'type' => 'image', 'mime_type' => $photoMime,
-                            'caption' => $photoCaption, 'crm_message_id' => $ids[0] ?? '', 'crm_message_id_aliases' => $ids,
-                        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n" . $photoCaption;
+            $ids = [];
+            $sent = 0;
+            foreach ($photoPaths === [] ? [$voicePath] : $photoPaths as $path) {
+                $isPhoto = $photoPaths !== [];
+                $caption = $isPhoto ? ($sent === 0 ? $photoCaption : '') : $reply;
+                $mime = $isPhoto ? mime_content_type($path) : 'audio/mpeg';
+                $name = $isPhoto ? ($mime === 'image/png' ? 'imovel.png' : 'imovel.jpg') : 'resposta.mp3';
+                $type = $isPhoto ? 'image' : 'audio';
+
+                $result = $path === null
+                    ? pilot_status_send_text($phone, $reply)
+                    : pilot_status_send_media($phone, $path, $mime, $type, $isPhoto ? $caption : '', $name);
+                if (($result['ok'] ?? false) !== true) {
+                    if ($sent === 0 && preg_match('/^Pilot Status HTTP 429\b/', (string) ($result['error'] ?? '')) === 1 && (int) $job['attempts'] < 3) {
+                        $retry = $db->prepare("UPDATE crm_agent_inbox SET status = 'pending', outbound_hash = NULL, available_at = TIMESTAMPADD(SECOND, 45, UTC_TIMESTAMP()) WHERE id = :id");
+                        $retry->execute(['id' => $job['id']]);
+                        $db->commit();
+                        return;
                     }
-                } elseif ($voicePath !== null) {
-                    $stored = pilot_status_store_crm_media_file($voicePath, 'audio/mpeg', 'resposta.mp3');
+                    $notify = $sent > 0
+                        ? 'Envio parcial da galeria pela IA. Confira quais fotos chegaram antes de reenviar.'
+                        : 'Envio da IA não confirmado pelo Pilot Status. Verifique a conversa antes de responder.';
+                    break;
+                }
+
+                $messageIds = array_values(array_unique(array_merge(crm_whatsapp_response_message_ids($result), crm_whatsapp_response_correlation_ids($result))));
+                $ids = array_values(array_unique(array_merge($ids, $messageIds)));
+                $description = $caption !== '' ? $caption : 'Imagem enviada';
+                if ($path !== null) {
+                    $stored = pilot_status_store_crm_media_file($path, $mime, $name);
                     if (($stored['ok'] ?? false) === true) {
                         $description = '[crm_media]' . json_encode([
-                            'url' => $stored['url'], 'type' => 'audio', 'mime_type' => 'audio/mpeg',
-                            'caption' => $reply, 'crm_message_id' => $ids[0] ?? '', 'crm_message_id_aliases' => $ids,
-                        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n" . $reply;
+                            'url' => $stored['url'], 'type' => $type, 'mime_type' => $mime,
+                            'caption' => $caption, 'crm_message_id' => $messageIds[0] ?? '', 'crm_message_id_aliases' => $messageIds,
+                        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+                            . ($caption !== '' ? "\n" . $caption : '');
                     }
                 }
                 $note = 'Mensagem enviada via Pilot Status em ' . date('d/m/Y H:i:s') . ":\n" . $description
                     . "\nStatus inicial: aceito pela Pilot Status; aguardando confirmação de entrega."
-                    . (isset($ids[0]) ? "\nCRM message ID: " . $ids[0] . "\nCRM message aliases: " . json_encode($ids, JSON_THROW_ON_ERROR) : '');
+                    . (isset($messageIds[0]) ? "\nCRM message ID: " . $messageIds[0] . "\nCRM message aliases: " . json_encode($messageIds, JSON_THROW_ON_ERROR) : '');
                 crm_append_lead_note($lead['id'], $note, false);
+                $sent++;
+            }
+            if ($sent > 0) {
                 crm_update_whatsapp_status($lead['id'], 'aguardando');
                 $outbound = $db->prepare('UPDATE crm_agent_inbox SET outbound_ids = :ids WHERE id = :id');
                 $outbound->execute(['ids' => $ids === [] ? null : json_encode($ids, JSON_THROW_ON_ERROR), 'id' => $job['id']]);
+            }
+            if ($notify !== '') {
+                crm_agent_finish_jobs($db, $job, 'uncertain');
+                crm_agent_handoff_locked($db, $job, $freshLead, $notify);
+            } else {
                 crm_agent_finish_jobs($db, $job, 'done');
             }
         } else {
@@ -334,7 +341,7 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
     }
     $job['attempts']++;
     $voice = null;
-    $photo = null;
+    $photos = [];
     try {
         $ids = $db->prepare("SELECT message_id FROM crm_agent_inbox WHERE conversation_id = :id
             AND id <= :job AND status IN ('pending','processing') ORDER BY id DESC LIMIT 25");
@@ -343,9 +350,17 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
         $catalog = crm_agent_demo_catalog();
         $decision = crm_agent_model_decision($settings, $context['input'], false, $catalog);
         if ($decision['property_photo'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
-            $photo = crm_agent_demo_photo($catalog[$decision['property_photo']]);
+            $property = $catalog[$decision['property_photo']];
+            $photos = crm_agent_demo_photos($property, $decision['photo_selection']);
+            if ($photos === [] && $decision['photo_selection'] === 'galeria') {
+                $link = trim((string) ($property['anuncio'] ?? ''));
+                $decision['reply'] = 'Não consegui anexar mais fotos agora.';
+                if ($link !== '') {
+                    $decision['reply'] .= "\n\nVocê pode ver a ficha do imóvel aqui:\n" . $link;
+                }
+            }
         }
-        if ($photo === null && $decision['format'] === 'audio' && $decision['reply'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
+        if ($photos === [] && $decision['format'] === 'audio' && $decision['reply'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
             $bytes = crm_agent_audio_request('speech', [
                 'model' => 'gpt-4o-mini-tts', 'voice' => 'alloy', 'input' => $decision['reply'], 'response_format' => 'mp3',
             ], false);
@@ -355,7 +370,7 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
                 throw new RuntimeException('Não foi possível preparar a resposta em áudio.');
             }
         }
-        crm_agent_dispatch($job, $lead, $decision, $context['basis'], $voice, $photo);
+        crm_agent_dispatch($job, $lead, $decision, $context['basis'], $voice, $photos);
     } catch (Throwable $error) {
         error_log('Agente CRM: falha ao processar a fila #' . (int) $job['id'] . ' (' . get_class($error) . ').');
         crm_agent_retry($job, $lead);
@@ -363,7 +378,7 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
         if ($voice !== null) {
             unlink($voice);
         }
-        if ($photo !== null) {
+        foreach ($photos as $photo) {
             unlink($photo);
         }
     }

@@ -71,8 +71,9 @@ if (
 if ($leadWebhookToken !== '' && $leadWebhookBaseUrl !== '') {
     $leadWebhookUrl = $leadWebhookBaseUrl . '/api/lead-webhook.php?token=' . rawurlencode($leadWebhookToken);
 }
-$catalogMode = ($_GET['webhook'] ?? '') === 'get';
 $catalogUrl = crm_agent_demo_catalog_url($settings);
+$catalogModeExplicit = ($_GET['webhook'] ?? '') === 'get';
+$catalogMode = $catalogModeExplicit || $catalogUrl !== '';
 $catalogExample = preg_replace('#/crm$#D', '', $leadWebhookBaseUrl) . '/demo-imoveis/consulta.php';
 
 $googleCalendarErrorMessages = [
@@ -144,6 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($settingsSection === 'demo_catalog') {
+        $catalogModeExplicit = true;
         $catalogMode = true;
         $catalogUrl = trim(is_string($_POST['demo_catalog_url'] ?? null) ? $_POST['demo_catalog_url'] : '');
         if ($catalogUrl !== '' && !crm_agent_demo_catalog_url_is_valid($catalogUrl)) {
@@ -527,7 +529,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 <div class="flow-form">
                   <label>
                     Método
-                    <select data-webhook-method aria-controls="webhook-post webhook-get">
+                    <select data-webhook-method
+                      data-preference-key="crm.webhook.method.<?= (int) (crm_current_user()['id'] ?? 0) ?>"
+                      data-explicit-method="<?= $catalogModeExplicit ? 'get' : '' ?>"
+                      aria-controls="webhook-post webhook-get">
                       <option value="post" <?= $catalogMode ? '' : 'selected' ?>>POST — Receber leads (RD Station e landing page)</option>
                       <option value="get" <?= $catalogMode ? 'selected' : '' ?>>GET — Consultar imóveis pela IA</option>
                     </select>
@@ -968,11 +973,37 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </div>
     <script src="./assets/crm-navigation.js?v=20260812-fast-navigation-v3"></script>
     <script>
-      document.querySelector('[data-webhook-method]')?.addEventListener('change', (event) => {
-        const method = event.currentTarget.value;
-        document.getElementById('webhook-post').hidden = method !== 'post';
-        document.getElementById('webhook-get').hidden = method !== 'get';
-      });
+      const webhookMethod = document.querySelector('[data-webhook-method]');
+      if (webhookMethod) {
+        function showWebhookMethod(method) {
+          webhookMethod.value = method;
+          document.getElementById('webhook-post').hidden = method !== 'post';
+          document.getElementById('webhook-get').hidden = method !== 'get';
+        }
+
+        const preferenceKey = webhookMethod.dataset.preferenceKey;
+        const explicitMethod = webhookMethod.dataset.explicitMethod;
+        try {
+          const savedMethod = localStorage.getItem(preferenceKey);
+          if (explicitMethod === 'get') {
+            localStorage.setItem(preferenceKey, explicitMethod);
+          } else if (savedMethod === 'get' || savedMethod === 'post') {
+            showWebhookMethod(savedMethod);
+          }
+        } catch {
+          // The server still selects the configured integration when storage is disabled.
+        }
+
+        webhookMethod.addEventListener('change', () => {
+          const method = webhookMethod.value;
+          showWebhookMethod(method);
+          try {
+            localStorage.setItem(preferenceKey, method);
+          } catch {
+            // Switching views works even if storage is unavailable.
+          }
+        });
+      }
 
       document.querySelector('[data-copy-lead-webhook]')?.addEventListener('click', async (event) => {
         const button = event.currentTarget;

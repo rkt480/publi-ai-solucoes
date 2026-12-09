@@ -228,6 +228,13 @@ function crm_agent_model_decision(array $settings, array $input, bool $summaryOn
     $canReply = !$summaryOnly && $decision['action'] === 'responder';
     $reply = $canReply ? mb_substr(trim($decision['reply']), 0, 2000) : '';
     $followup = $canReply ? mb_substr(trim($decision['followup_question'] ?? ''), 0, 500) : '';
+    if ($followup !== '' && preg_match('/\?(?=\s|$)/u', $reply, $question, PREG_OFFSET_CAPTURE) === 1) {
+        // The dedicated question is the only one sent. Keep any statement before the question.
+        $beforeQuestion = substr($reply, 0, $question[0][1]);
+        $statements = preg_split('/(?<=[.!…])\s+|\R+/u', $beforeQuestion) ?: [];
+        array_pop($statements);
+        $reply = trim(implode(' ', $statements));
+    }
     if ($reply === '') {
         $reply = $followup;
         $followup = '';

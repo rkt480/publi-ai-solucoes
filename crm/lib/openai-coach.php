@@ -285,7 +285,9 @@ function crm_openai_coach_conversation_messages(array $lead): array
     $initial = trim(preg_replace('/^\[crm_reply\][^\r\n]*(?:\r?\n|$)/m', '', $initial) ?? $initial);
 
     if ($initial !== '') {
+        preg_match('/^CRM initial message ID: ([^\r\n]+)$/m', (string) ($lead['notes'] ?? ''), $initialId);
         $messages[] = [
+            'message_id' => $initialId[1] ?? '',
             'direction' => 'cliente',
             'at' => (string) ($lead['created_at'] ?? date('Y-m-d H:i:s')),
             'text' => $initial,
@@ -332,7 +334,8 @@ function crm_openai_coach_conversation_messages(array $lead): array
         $body = trim($body);
 
         if ($direction !== '' && $body !== '') {
-            $messages[] = ['direction' => $direction, 'at' => $at, 'text' => $body];
+            preg_match('/^CRM message ID: ([^\r\n]+)$/m', $block, $messageId);
+            $messages[] = ['direction' => $direction, 'at' => $at, 'text' => $body, 'message_id' => $messageId[1] ?? ''];
         }
     }
 

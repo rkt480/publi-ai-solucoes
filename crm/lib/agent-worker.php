@@ -29,7 +29,11 @@ function crm_agent_context(array $state, array $history, array $messageIds): arr
     usort($messages, static fn(array $a, array $b): int => strcmp((string) $a['at'], (string) $b['at']));
     $lines = [];
     foreach (array_slice($messages, -150) as $message) {
-        $lines[] = $message['direction'] . ': ' . mb_substr((string) $message['text'], 0, 2000);
+        $speaker = $message['direction'];
+        if ($speaker === 'cliente' && in_array($message['message_id'], $messageIds, true)) {
+            $speaker = 'cliente (mensagem nova)';
+        }
+        $lines[] = $speaker . ': ' . mb_substr((string) $message['text'], 0, 2000);
     }
     $previous = crm_agent_summary_is_current($state, $history) ? (string) $state['summary'] : '';
     $input = [[
@@ -93,6 +97,7 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
 {
     $db = crm_db();
     $reply = (string) $decision['reply'];
+    $followup = (string) ($decision['followup_question'] ?? '');
     $phone = crm_normalize_lead_whatsapp((string) $lead['whatsapp']);
     $notify = '';
     $db->beginTransaction();
@@ -152,15 +157,20 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
             $ids = [];
             $sent = 0;
             $outbound = $photoPaths === [] ? [$voicePath] : array_merge($photoPaths, [null]);
+            $texts = [$reply];
+            if ($followup !== '') {
+                $outbound[] = null;
+                $texts[] = $followup;
+            }
             foreach ($outbound as $key => $path) {
                 $isPhoto = is_string($key);
-                $caption = $isPhoto ? '' : $reply;
+                $caption = $isPhoto ? '' : $texts[$key];
                 $mime = $isPhoto ? mime_content_type($path) : 'audio/mpeg';
                 $name = $isPhoto ? ($mime === 'image/png' ? 'imovel.png' : 'imovel.jpg') : 'resposta.mp3';
                 $type = $isPhoto ? 'image' : 'audio';
 
                 $result = $path === null
-                    ? pilot_status_send_text($phone, $reply)
+                    ? pilot_status_send_text($phone, $caption)
                     : pilot_status_send_media($phone, $path, $mime, $type, '', $name);
                 if (($result['ok'] ?? false) !== true) {
                     if ($sent === 0 && preg_match('/^Pilot Status HTTP 429\b/', (string) ($result['error'] ?? '')) === 1 && (int) $job['attempts'] < 3) {
@@ -170,7 +180,7 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
                         return;
                     }
                     $notify = $sent > 0
-                        ? 'Envio parcial da galeria pela IA. Confira quais fotos chegaram antes de reenviar.'
+                        ? 'Envio parcial pela IA. Confira quais mensagens chegaram antes de reenviar.'
                         : 'Envio da IA não confirmado pelo Pilot Status. Verifique a conversa antes de responder.';
                     break;
                 }
@@ -353,9 +363,6 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
         $catalog = crm_agent_demo_catalog($catalogSettings);
         $demo = crm_agent_demo_catalog_url($catalogSettings) !== '';
         $decision = crm_agent_model_decision($settings, $context['input'], false, $catalog, $demo);
-        if ($demo) {
-            $decision['format'] = 'texto';
-        }
         if ($decision['property_photo'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
             $property = $catalog[$decision['property_photo']];
             $selection = $decision['photo_selection'];
@@ -372,6 +379,7 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
                 $decision['reply'] = $remaining === []
                     ? 'Não tenho outras fotos desse imóvel para te mandar por aqui.'
                     : 'Não consegui anexar mais fotos agora.';
+                $decision['followup_question'] = '';
                 $link = trim((string) ($property['anuncio'] ?? ''));
                 if ($link !== '') {
                     $decision['reply'] .= "\n\nVocê pode ver o anúncio aqui:\n" . $link;

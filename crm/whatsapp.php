@@ -242,6 +242,7 @@ function whatsapp_page_clean_sent_message_text(string $text): string
     $text = preg_replace('/\R?Status inicial: aceito pela Pilot Status; aguardando confirmação de entrega\.\R?/iu', "\n", $text) ?? $text;
     $text = preg_replace('/\R?Status: aceito pela API\.\R?/iu', "\n", $text) ?? $text;
     $text = preg_replace('/\R?Pilot Status ID:\s*[^\r\n]+/iu', '', $text) ?? $text;
+    $text = preg_replace('/^CRM property photo: [a-f0-9]{64}\r?$/m', '', $text) ?? $text;
     $text = preg_replace('/^CRM message aliases:[^\r\n]*(?:\r?\n|$)/m', '', $text) ?? $text;
     $text = preg_replace('/\R?CRM message ID:\s*[^\r\n]+/iu', '', $text) ?? $text;
     $text = preg_replace('/\R?CRM gatilho de horário:\s*[^\r\n]+/iu', '', $text) ?? $text;

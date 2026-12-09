@@ -92,12 +92,50 @@ function crm_agent_notify_handoff(array $lead, string $reason): void
     }
 }
 
+function crm_agent_demo_text_blocks(string $text): array
+{
+    if (mb_strlen($text) <= 240) {
+        return [$text];
+    }
+
+    $blocks = [];
+    foreach (preg_split('/\R\s*\R/u', $text) ?: [$text] as $paragraph) {
+        $block = '';
+        foreach (preg_split('/(?<=[.!?…])\h+/u', trim($paragraph)) ?: [$paragraph] as $sentence) {
+            if ($block !== '' && mb_strlen($block . ' ' . $sentence) > 240) {
+                $blocks[] = $block;
+                $block = '';
+            }
+            $block = $block === '' ? $sentence : $block . ' ' . $sentence;
+        }
+        if ($block !== '') {
+            $blocks[] = $block;
+        }
+    }
+
+    return $blocks;
+}
+
+function crm_agent_demo_after_photos(string $nextStep): string
+{
+    return match ($nextStep) {
+        'outras_opcoes' => 'Quer que eu te mostre outra opção pra comparar?',
+        'visita' => 'Quer marcar uma visita pra conhecer esse imóvel de perto?',
+        default => 'Esse imóvel tem o que você está buscando?',
+    };
+}
+
 /** Execute only a validated model decision. A prior durable "sending" marker prevents a crash from resending. */
 function crm_agent_dispatch(array $job, array $lead, array $decision, array $basis, ?string $voicePath = null, array $photoPaths = []): void
 {
     $db = crm_db();
     $reply = (string) $decision['reply'];
     $followup = (string) ($decision['followup_question'] ?? '');
+    if ($photoPaths !== []) {
+        $reply = crm_agent_demo_after_photos($decision['after_photos'] ?? 'perfil');
+        $followup = '';
+    }
+    $texts = !empty($decision['demo_text']) ? crm_agent_demo_text_blocks($reply) : [$reply];
     $phone = crm_normalize_lead_whatsapp((string) $lead['whatsapp']);
     $notify = '';
     $db->beginTransaction();
@@ -132,7 +170,7 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
         } elseif ($reply !== '') {
             $mark = $db->prepare("UPDATE crm_agent_inbox SET status = 'sending', outbound_hash = :hash,
                 available_at = TIMESTAMPADD(MINUTE, 3, UTC_TIMESTAMP()) WHERE id = :id");
-            $mark->execute(['hash' => hash('sha256', $voicePath === null ? trim($reply) : 'Áudio enviado pelo WhatsApp Business App.'), 'id' => $job['id']]);
+            $mark->execute(['hash' => hash('sha256', $voicePath === null ? trim($texts[0]) : 'Áudio enviado pelo WhatsApp Business App.'), 'id' => $job['id']]);
             $db->commit();
 
             // Reacquire the conversation lock and check for human intervention after persisting the intent.
@@ -156,12 +194,12 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
 
             $ids = [];
             $sent = 0;
-            $outbound = $photoPaths === [] ? [$voicePath] : array_merge($photoPaths, [null]);
-            $texts = [$reply];
             if ($followup !== '') {
-                $outbound[] = null;
                 $texts[] = $followup;
             }
+            $outbound = $voicePath !== null
+                ? [$voicePath]
+                : array_merge($photoPaths, array_fill(0, count($texts), null));
             foreach ($outbound as $key => $path) {
                 $isPhoto = is_string($key);
                 $caption = $isPhoto ? '' : $texts[$key];
@@ -374,7 +412,7 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
                 }
             }
             $photos = crm_agent_demo_photos($property, $selection, $sent);
-            if ($photos === [] && $selection === 'galeria') {
+            if ($photos === []) {
                 $remaining = crm_agent_demo_photo_items($property, $selection, $sent);
                 $decision['reply'] = $remaining === []
                     ? 'Não tenho outras fotos desse imóvel para te mandar por aqui.'

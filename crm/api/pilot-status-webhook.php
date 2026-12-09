@@ -567,7 +567,7 @@ if ($agentConversationId !== null && !$agentQueueFailed) {
             try {
                 require_once dirname(__DIR__) . '/lib/agent-worker.php';
                 // Match the queue delay so short bursts are processed together.
-                sleep(CRM_AGENT_BATCH_SECONDS);
+                sleep(crm_agent_settings()['batch_seconds']);
                 crm_agent_run_worker($agentConversationId);
             } catch (Throwable $error) {
                 error_log('Agente CRM: o cron retomará o processamento da fila após falha no disparo pelo webhook.');

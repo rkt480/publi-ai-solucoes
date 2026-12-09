@@ -4,7 +4,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/storage.php';
 
-const CRM_AGENT_BATCH_SECONDS = 3;
+require_once __DIR__ . '/agent-demo-catalog.php';
+
+function crm_agent_batch_seconds(array $settings): int
+{
+    return crm_agent_demo_catalog_url($settings) === '' ? 3 : 10;
+}
 
 function crm_agent_settings(?array $settings = null): array
 {
@@ -12,6 +17,7 @@ function crm_agent_settings(?array $settings = null): array
     $agent = is_array($settings['whatsapp_agent'] ?? null) ? $settings['whatsapp_agent'] : [];
 
     return [
+        'batch_seconds' => crm_agent_batch_seconds($settings),
         'enabled' => ($agent['enabled'] ?? false) === true,
         'name' => trim((string) ($agent['name'] ?? '')) ?: 'Assistente IA',
         'instructions' => (string) ($agent['instructions'] ?? ''),
@@ -86,7 +92,7 @@ function crm_agent_enqueue_pilot_message(array $lead, array $incoming): ?int
             );
             $enqueue->execute([
                 'id' => $state['id'], 'lead' => $leadId, 'message' => $messageId,
-                'delay' => CRM_AGENT_BATCH_SECONDS, 'revision' => $state['revision'], 'status' => $state['mode'] === 'agent' ? 'pending' : 'held',
+                'delay' => $settings['batch_seconds'], 'revision' => $state['revision'], 'status' => $state['mode'] === 'agent' ? 'pending' : 'held',
             ]);
             $update = $db->prepare(
                 'UPDATE crm_agent_conversations SET lead_id = :lead, last_inbound_at = UTC_TIMESTAMP(),

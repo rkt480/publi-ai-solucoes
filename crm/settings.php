@@ -278,7 +278,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($input === []) {
                     throw new RuntimeException('Informe uma mensagem ou um anexo de teste.');
                 }
-                $agentSimulation = crm_agent_model_decision($agent, $input);
+                $agentSimulation = crm_agent_model_decision(
+                    $agent, $input, false, crm_agent_demo_catalog($settings), crm_agent_demo_catalog_url($settings) !== ''
+                );
             } catch (Throwable $simulationError) {
                 $error = 'Não foi possível concluir a simulação. Confira o texto, o anexo e a configuração da OpenAI.';
             }

@@ -93,8 +93,6 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
 {
     $db = crm_db();
     $reply = (string) $decision['reply'];
-    $photoCaption = mb_substr($reply, 0, 1024);
-    $outboundText = $photoPaths === [] ? $reply : $photoCaption;
     $phone = crm_normalize_lead_whatsapp((string) $lead['whatsapp']);
     $notify = '';
     $db->beginTransaction();
@@ -129,7 +127,7 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
         } elseif ($reply !== '') {
             $mark = $db->prepare("UPDATE crm_agent_inbox SET status = 'sending', outbound_hash = :hash,
                 available_at = TIMESTAMPADD(MINUTE, 3, UTC_TIMESTAMP()) WHERE id = :id");
-            $mark->execute(['hash' => hash('sha256', $voicePath === null ? trim($outboundText) : 'Áudio enviado pelo WhatsApp Business App.'), 'id' => $job['id']]);
+            $mark->execute(['hash' => hash('sha256', $voicePath === null ? trim($reply) : 'Áudio enviado pelo WhatsApp Business App.'), 'id' => $job['id']]);
             $db->commit();
 
             // Reacquire the conversation lock and check for human intervention after persisting the intent.
@@ -153,16 +151,17 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
 
             $ids = [];
             $sent = 0;
-            foreach ($photoPaths === [] ? [$voicePath] : $photoPaths as $path) {
-                $isPhoto = $photoPaths !== [];
-                $caption = $isPhoto ? ($sent === 0 ? $photoCaption : '') : $reply;
+            $outbound = $photoPaths === [] ? [$voicePath] : array_merge($photoPaths, [null]);
+            foreach ($outbound as $key => $path) {
+                $isPhoto = is_string($key);
+                $caption = $isPhoto ? '' : $reply;
                 $mime = $isPhoto ? mime_content_type($path) : 'audio/mpeg';
                 $name = $isPhoto ? ($mime === 'image/png' ? 'imovel.png' : 'imovel.jpg') : 'resposta.mp3';
                 $type = $isPhoto ? 'image' : 'audio';
 
                 $result = $path === null
                     ? pilot_status_send_text($phone, $reply)
-                    : pilot_status_send_media($phone, $path, $mime, $type, $isPhoto ? $caption : '', $name);
+                    : pilot_status_send_media($phone, $path, $mime, $type, '', $name);
                 if (($result['ok'] ?? false) !== true) {
                     if ($sent === 0 && preg_match('/^Pilot Status HTTP 429\b/', (string) ($result['error'] ?? '')) === 1 && (int) $job['attempts'] < 3) {
                         $retry = $db->prepare("UPDATE crm_agent_inbox SET status = 'pending', outbound_hash = NULL, available_at = TIMESTAMPADD(SECOND, 45, UTC_TIMESTAMP()) WHERE id = :id");
@@ -191,6 +190,7 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
                 }
                 $note = 'Mensagem enviada via Pilot Status em ' . date('d/m/Y H:i:s') . ":\n" . $description
                     . "\nStatus inicial: aceito pela Pilot Status; aguardando confirmação de entrega."
+                    . ($isPhoto ? "\nCRM property photo: " . $key : '')
                     . (isset($messageIds[0]) ? "\nCRM message ID: " . $messageIds[0] . "\nCRM message aliases: " . json_encode($messageIds, JSON_THROW_ON_ERROR) : '');
                 crm_append_lead_note($lead['id'], $note, false);
                 $sent++;
@@ -333,7 +333,8 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
     $claim = $db->prepare(
         "UPDATE crm_agent_inbox SET status = 'processing', attempts = attempts + 1,
             available_at = TIMESTAMPADD(MINUTE, 6, UTC_TIMESTAMP())
-         WHERE id = :id AND conversation_revision = :revision AND status IN ('pending','processing')"
+         WHERE id = :id AND conversation_revision = :revision AND status IN ('pending','processing')
+           AND available_at <= UTC_TIMESTAMP()"
     );
     $claim->execute(['id' => $job['id'], 'revision' => $job['conversation_revision']]);
     if ($claim->rowCount() !== 1) {
@@ -346,17 +347,34 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
         $ids = $db->prepare("SELECT message_id FROM crm_agent_inbox WHERE conversation_id = :id
             AND id <= :job AND status IN ('pending','processing') ORDER BY id DESC LIMIT 25");
         $ids->execute(['id' => $job['conversation_id'], 'job' => $job['id']]);
-        $context = crm_agent_context($job, crm_agent_history($job['contact_phone']), $ids->fetchAll(PDO::FETCH_COLUMN));
-        $catalog = crm_agent_demo_catalog();
-        $decision = crm_agent_model_decision($settings, $context['input'], false, $catalog);
+        $history = crm_agent_history($job['contact_phone']);
+        $context = crm_agent_context($job, $history, $ids->fetchAll(PDO::FETCH_COLUMN));
+        $catalogSettings = crm_read_settings();
+        $catalog = crm_agent_demo_catalog($catalogSettings);
+        $demo = crm_agent_demo_catalog_url($catalogSettings) !== '';
+        $decision = crm_agent_model_decision($settings, $context['input'], false, $catalog, $demo);
+        if ($demo) {
+            $decision['format'] = 'texto';
+        }
         if ($decision['property_photo'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
             $property = $catalog[$decision['property_photo']];
-            $photos = crm_agent_demo_photos($property, $decision['photo_selection']);
-            if ($photos === [] && $decision['photo_selection'] === 'galeria') {
+            $selection = $decision['photo_selection'];
+            $sent = [];
+            if ($selection === 'galeria') {
+                foreach ($history as $entry) {
+                    preg_match_all('/^CRM property photo: ([a-f0-9]{64})$/m', (string) $entry['notes'], $matches);
+                    $sent += array_fill_keys($matches[1], true);
+                }
+            }
+            $photos = crm_agent_demo_photos($property, $selection, $sent);
+            if ($photos === [] && $selection === 'galeria') {
+                $remaining = crm_agent_demo_photo_items($property, $selection, $sent);
+                $decision['reply'] = $remaining === []
+                    ? 'Não tenho outras fotos desse imóvel para te mandar por aqui.'
+                    : 'Não consegui anexar mais fotos agora.';
                 $link = trim((string) ($property['anuncio'] ?? ''));
-                $decision['reply'] = 'Não consegui anexar mais fotos agora.';
                 if ($link !== '') {
-                    $decision['reply'] .= "\n\nVocê pode ver a ficha do imóvel aqui:\n" . $link;
+                    $decision['reply'] .= "\n\nVocê pode ver o anúncio aqui:\n" . $link;
                 }
             }
         }

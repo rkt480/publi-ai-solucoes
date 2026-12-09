@@ -39,7 +39,7 @@ function crm_agent_demo_catalog(?array $settings = null): ?array
     $resolve = [];
     if (isset($settings['demo_catalog_url'])) {
         if (!crm_agent_demo_catalog_url_is_valid($url)) {
-            return [];
+            return null;
         }
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));
         if (in_array($host, ['localhost', '127.0.0.1'], true)) {
@@ -48,11 +48,11 @@ function crm_agent_demo_catalog(?array $settings = null): ?array
             $addresses = gethostbynamel($host) ?: [];
             foreach ($addresses as $address) {
                 if (!filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE)) {
-                    return [];
+                    return null;
                 }
             }
             if ($addresses === []) {
-                return [];
+                return null;
             }
             $resolve[] = $host . ':443:' . $addresses[0];
         }
@@ -82,7 +82,7 @@ function crm_agent_demo_catalog(?array $settings = null): ?array
     $items = json_decode($body, true)['imoveis'] ?? null;
     if ($ok !== true || $status !== 200 || !is_array($items)) {
         error_log('Agente CRM: catálogo de demonstração indisponível.');
-        return [];
+        return null;
     }
 
     $catalog = [];
@@ -134,28 +134,43 @@ function crm_agent_demo_photo(array $item): ?string
 }
 
 
-/** @return list<string> */
-function crm_agent_demo_photos(array $item, string $selection): array
+/** @return array<string, array> Fotos indexadas pela identidade da ficha e do arquivo. */
+function crm_agent_demo_photo_items(array $item, string $selection, array $sent): array
 {
-    if ($selection !== 'galeria') {
-        $cover = crm_agent_demo_photo($item);
-        return $cover === null ? [] : [$cover];
+    $cover = (string) ($item['foto'] ?? '');
+    $coverSource = $cover !== '' ? $cover : (string) ($item['foto_url'] ?? '');
+    $items = [];
+    if ($selection !== 'galeria' && $coverSource !== '') {
+        $items[hash('sha256', $item['codigo'] . "\0" . $coverSource)] = $item;
+    }
+    if ($selection === 'capa') {
+        return $items;
     }
 
-    $paths = [];
     $gallery = is_array($item['galeria'] ?? null) ? $item['galeria'] : [];
-    $seen = [(string) ($item['foto'] ?? '') => true];
     foreach ($gallery as $file) {
-        if (!is_string($file) || isset($seen[$file])) {
+        if (!is_string($file) || $file === '' || $file === $cover) {
             continue;
         }
-        $seen[$file] = true;
-        $path = crm_agent_demo_photo(['foto' => $file]);
-        if ($path !== null) {
-            $paths[] = $path;
-        }
-        if (count($paths) === 3) {
+        $items[hash('sha256', $item['codigo'] . "\0" . $file)] = ['foto' => $file];
+    }
+    return $selection === 'galeria' ? array_diff_key($items, $sent) : $items;
+}
+
+/** @return array<string, string> Arquivos temporários indexados pela identidade da foto. */
+function crm_agent_demo_photos(array $item, string $selection, array $sent): array
+{
+    $paths = [];
+    $extras = 0;
+    foreach (crm_agent_demo_photo_items($item, $selection, $sent) as $key => $photo) {
+        $isCover = isset($photo['codigo']);
+        if ($selection === 'apresentacao' && !$isCover && $extras >= 3) {
             break;
+        }
+        $path = crm_agent_demo_photo($photo);
+        if ($path !== null) {
+            $paths[$key] = $path;
+            $extras += $isCover ? 0 : 1;
         }
     }
     return $paths;

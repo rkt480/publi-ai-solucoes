@@ -149,7 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $catalogMode = true;
         $catalogUrl = trim(is_string($_POST['demo_catalog_url'] ?? null) ? $_POST['demo_catalog_url'] : '');
         if ($catalogUrl !== '' && !crm_agent_demo_catalog_url_is_valid($catalogUrl)) {
-            $error = 'Informe a URL HTTPS completa do endpoint demo-imoveis/consulta.php. No XAMPP local, use http://localhost.';
+            $error = 'Informe a URL HTTPS do webhook de consulta. No XAMPP local, use http://localhost.';
         } else {
             $settings['demo_catalog_url'] = $catalogUrl;
         }
@@ -536,7 +536,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                       data-explicit-method="<?= $catalogModeExplicit ? 'get' : '' ?>"
                       aria-controls="webhook-post webhook-get">
                       <option value="post" <?= $catalogMode ? '' : 'selected' ?>>POST — Receber leads (RD Station e landing page)</option>
-                      <option value="get" <?= $catalogMode ? 'selected' : '' ?>>GET — Consultar imóveis pela IA</option>
+                      <option value="get" <?= $catalogMode ? 'selected' : '' ?>>GET — Consultar dados pela IA</option>
                     </select>
                   </label>
                 </div>
@@ -545,10 +545,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     <input type="hidden" name="_csrf_token" value="<?= htmlspecialchars(crm_csrf_token()) ?>" />
                     <input type="hidden" name="settings_section" value="demo_catalog" />
                     <label>
-                      URL de consulta do catálogo (GET)
+                      URL do webhook de consulta (GET)
                       <input type="url" name="demo_catalog_url" maxlength="500" value="<?= htmlspecialchars($catalogUrl, ENT_QUOTES, 'UTF-8') ?>" placeholder="<?= htmlspecialchars($catalogExample, ENT_QUOTES, 'UTF-8') ?>" />
                     </label>
-                    <small class="settings-help">Cole o link que termina em <code>demo-imoveis/consulta.php</code>. Para desativar a consulta, salve o campo vazio.</small>
+                    <small class="settings-help">Informe um endpoint que retorne JSON. Para desativar a consulta, salve o campo vazio.</small>
                     <button class="integration-save" type="submit">Salvar URL de consulta</button>
                   </form>
                 </div>

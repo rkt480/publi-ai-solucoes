@@ -8,9 +8,7 @@ function crm_agent_demo_catalog_url_is_valid(string $url): bool
         return false;
     }
     $parts = parse_url($url);
-    if (!is_array($parts) || isset($parts['user']) || isset($parts['pass'])
-        || isset($parts['query']) || isset($parts['fragment'])
-        || preg_match('#^(?:/[a-zA-Z0-9_-]+)*/demo-imoveis/consulta\.php$#D', $parts['path'] ?? '') !== 1) {
+    if (!is_array($parts) || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])) {
         return false;
     }
 
@@ -36,34 +34,33 @@ function crm_agent_demo_catalog(?array $settings = null): ?array
         return null;
     }
 
-    $resolve = [];
-    if (isset($settings['demo_catalog_url'])) {
-        if (!crm_agent_demo_catalog_url_is_valid($url)) {
-            return null;
-        }
-        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
-        if (in_array($host, ['localhost', '127.0.0.1'], true)) {
-            $resolve[] = $host . ':80:127.0.0.1';
-        } else {
-            $addresses = gethostbynamel($host) ?: [];
-            foreach ($addresses as $address) {
-                if (!filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE)) {
-                    return null;
-                }
-            }
-            if ($addresses === []) {
+    if (!crm_agent_demo_catalog_url_is_valid($url)) {
+        return null;
+    }
+    $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+    if (in_array($host, ['localhost', '127.0.0.1'], true)) {
+        $resolve = $host . ':80:127.0.0.1';
+    } else {
+        $addresses = gethostbynamel($host) ?: [];
+        foreach ($addresses as $address) {
+            if (!filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE)) {
                 return null;
             }
-            $resolve[] = $host . ':443:' . $addresses[0];
         }
+        if ($addresses === []) {
+            return null;
+        }
+        $resolve = $host . ':443:' . $addresses[0];
     }
 
     $body = '';
     $curl = curl_init($url);
-    if ($resolve !== []) {
-        curl_setopt_array($curl, [CURLOPT_RESOLVE => $resolve, CURLOPT_NOPROXY => '*']);
+    if ($curl === false) {
+        return null;
     }
     curl_setopt_array($curl, [
+        CURLOPT_RESOLVE => [$resolve],
+        CURLOPT_NOPROXY => '*',
         CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
         CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_CONNECTTIMEOUT => 2,
@@ -79,33 +76,55 @@ function crm_agent_demo_catalog(?array $settings = null): ?array
     $ok = curl_exec($curl);
     $status = curl_getinfo($curl, CURLINFO_HTTP_CODE);
     curl_close($curl);
-    $items = json_decode($body, true)['imoveis'] ?? null;
-    if ($ok !== true || $status !== 200 || !is_array($items)) {
+    $data = json_decode($body, true, 64);
+    if ($ok !== true || $status !== 200 || !is_array($data)) {
         error_log('Agente CRM: catálogo de demonstração indisponível.');
         return null;
     }
 
-    $catalog = [];
-    foreach (array_slice($items, 0, 30) as $item) {
-        if (is_array($item) && is_string($item['codigo'] ?? null)) {
-            $catalog[$item['codigo']] = $item;
+    return crm_agent_catalog_payload($data);
+}
+
+/** A consulta aceita qualquer objeto/lista JSON. O envio de mídia usa itens com identificador e imagens. */
+function crm_agent_catalog_payload(array $data): array
+{
+    $mediaItems = [];
+    $legacy = !isset($data['items']) && is_array($data['imoveis'] ?? null);
+    $items = $legacy ? $data['imoveis'] : ($data['items'] ?? []);
+    foreach (array_slice(is_array($items) ? $items : [], 0, 30) as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $id = $legacy ? ($item['codigo'] ?? null) : ($item['id'] ?? null);
+        if ((!is_string($id) && !is_int($id)) || trim((string) $id) === '' || strlen((string) $id) > 128) {
+            continue;
+        }
+        if ($legacy) {
+            unset($item['galeria_urls']);
+            $item['legacy_media'] = true;
+            $mediaItems[$id] = $item;
+            continue;
+        }
+        $images = is_array($item['images'] ?? null) ? array_values(array_filter($item['images'], 'is_string')) : [];
+        if ($images !== []) {
+            $mediaItems[$id] = ['codigo' => (string) $id, 'foto_url' => $images[0], 'galeria_urls' => array_slice($images, 1)];
         }
     }
-    return $catalog;
+
+    return ['data' => $data, 'items' => $mediaItems];
 }
 
 function crm_agent_demo_photo(array $item): ?string
 {
-    require_once dirname(__DIR__, 2) . '/demo-imoveis/catalogo.php';
-
-    $local = demo_photo_path((string) ($item['foto'] ?? ''));
+    $local = null;
+    if (!empty($item['legacy_media'])) {
+        require_once dirname(__DIR__, 2) . '/demo-imoveis/catalogo.php';
+        $local = demo_photo_path((string) ($item['foto'] ?? ''));
+    }
     $bytes = $local !== null ? file_get_contents($local) : null;
     if (!is_string($bytes)) {
         $url = (string) ($item['foto_url'] ?? '');
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));
-        if (!in_array($host, ['static.kazullo.com.br', 'images.sysone.com.br'], true)) {
-            return null;
-        }
         $bytes = crm_agent_download_pilot_attachment($url, $host);
     }
     if ($bytes === null) {
@@ -152,7 +171,12 @@ function crm_agent_demo_photo_items(array $item, string $selection, array $sent)
         if (!is_string($file) || $file === '' || $file === $cover) {
             continue;
         }
-        $items[hash('sha256', $item['codigo'] . "\0" . $file)] = ['foto' => $file];
+        $items[hash('sha256', $item['codigo'] . "\0" . $file)] = ['foto' => $file, 'legacy_media' => true];
+    }
+    foreach ($item['galeria_urls'] ?? [] as $url) {
+        if ($url !== '' && $url !== $coverSource) {
+            $items[hash('sha256', $item['codigo'] . "\0" . $url)] = ['foto_url' => $url];
+        }
     }
     return $selection === 'galeria' ? array_diff_key($items, $sent) : $items;
 }

@@ -92,7 +92,7 @@ function crm_agent_notify_handoff(array $lead, string $reason): void
     }
 }
 
-function crm_agent_demo_text_blocks(string $text): array
+function crm_agent_text_blocks(string $text): array
 {
     if (mb_strlen($text) <= 240) {
         return [$text];
@@ -116,26 +116,16 @@ function crm_agent_demo_text_blocks(string $text): array
     return $blocks;
 }
 
-function crm_agent_demo_after_photos(string $nextStep): string
-{
-    return match ($nextStep) {
-        'outras_opcoes' => 'Quer que eu te mostre outra opção pra comparar?',
-        'visita' => 'Quer marcar uma visita pra conhecer esse imóvel de perto?',
-        default => 'Esse imóvel tem o que você está buscando?',
-    };
-}
-
 /** Execute only a validated model decision. A prior durable "sending" marker prevents a crash from resending. */
 function crm_agent_dispatch(array $job, array $lead, array $decision, array $basis, ?string $voicePath = null, array $photoPaths = []): void
 {
     $db = crm_db();
     $reply = (string) $decision['reply'];
     $followup = (string) ($decision['followup_question'] ?? '');
-    if ($photoPaths !== []) {
-        $reply = crm_agent_demo_after_photos($decision['after_photos'] ?? 'perfil');
-        $followup = '';
+    $texts = $reply === '' ? [] : ($voicePath === null ? crm_agent_text_blocks($reply) : [$reply]);
+    if ($followup !== '' && $voicePath === null) {
+        $texts[] = $followup;
     }
-    $texts = !empty($decision['demo_text']) ? crm_agent_demo_text_blocks($reply) : [$reply];
     $phone = crm_normalize_lead_whatsapp((string) $lead['whatsapp']);
     $notify = '';
     $db->beginTransaction();
@@ -164,13 +154,13 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
         }
 
         $reason = trim((string) $decision['reason']);
-        if ($decision['action'] === 'transferir' || ($reply !== '' && !crm_whatsapp_is_in_24h_window($freshLead))) {
+        if ($decision['action'] === 'transferir' || (($texts !== [] || $photoPaths !== []) && !crm_whatsapp_is_in_24h_window($freshLead))) {
             $notify = $decision['action'] === 'transferir' ? ($reason ?: 'Atendimento humano solicitado.') : 'A janela do WhatsApp encerrou com resposta pendente.';
             crm_agent_handoff_locked($db, $job, $freshLead, $notify);
-        } elseif ($reply !== '') {
+        } elseif ($texts !== [] || $photoPaths !== []) {
             $mark = $db->prepare("UPDATE crm_agent_inbox SET status = 'sending', outbound_hash = :hash,
                 available_at = TIMESTAMPADD(MINUTE, 3, UTC_TIMESTAMP()) WHERE id = :id");
-            $mark->execute(['hash' => hash('sha256', $voicePath === null ? trim($texts[0]) : 'Áudio enviado pelo WhatsApp Business App.'), 'id' => $job['id']]);
+            $mark->execute(['hash' => hash('sha256', $voicePath === null ? trim($texts[0] ?? 'Imagem enviada') : 'Áudio enviado pelo WhatsApp Business App.'), 'id' => $job['id']]);
             $db->commit();
 
             // Reacquire the conversation lock and check for human intervention after persisting the intent.
@@ -194,9 +184,6 @@ function crm_agent_dispatch(array $job, array $lead, array $decision, array $bas
 
             $ids = [];
             $sent = 0;
-            if ($followup !== '') {
-                $texts[] = $followup;
-            }
             $outbound = $voicePath !== null
                 ? [$voicePath]
                 : array_merge($photoPaths, array_fill(0, count($texts), null));
@@ -401,9 +388,12 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
         $catalog = crm_agent_demo_catalog($catalogSettings);
         $demo = crm_agent_demo_catalog_url($catalogSettings) !== '';
         $decision = crm_agent_model_decision($settings, $context['input'], false, $catalog, $demo);
-        if ($decision['property_photo'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {
-            $property = $catalog[$decision['property_photo']];
-            $selection = $decision['photo_selection'];
+        if ($decision['media_item'] !== '' && !crm_whatsapp_is_in_24h_window($lead)) {
+            $decision['action'] = 'transferir';
+            $decision['reason'] = 'A janela do WhatsApp encerrou com envio pendente.';
+        } elseif ($decision['media_item'] !== '') {
+            $item = $catalog['items'][$decision['media_item']];
+            $selection = $decision['media_selection'];
             $sent = [];
             if ($selection === 'galeria') {
                 foreach ($history as $entry) {
@@ -411,17 +401,10 @@ function crm_agent_process_inbox(array $settings, ?int $conversationId = null): 
                     $sent += array_fill_keys($matches[1], true);
                 }
             }
-            $photos = crm_agent_demo_photos($property, $selection, $sent);
+            $photos = crm_agent_demo_photos($item, $selection, $sent);
             if ($photos === []) {
-                $remaining = crm_agent_demo_photo_items($property, $selection, $sent);
-                $decision['reply'] = $remaining === []
-                    ? 'Não tenho outras fotos desse imóvel para te mandar por aqui.'
-                    : 'Não consegui anexar mais fotos agora.';
+                $decision['reply'] = $decision['media_unavailable_reply'] ?: 'Não consegui anexar as imagens agora.';
                 $decision['followup_question'] = '';
-                $link = trim((string) ($property['anuncio'] ?? ''));
-                if ($link !== '') {
-                    $decision['reply'] .= "\n\nVocê pode ver o anúncio aqui:\n" . $link;
-                }
             }
         }
         if ($photos === [] && $decision['format'] === 'audio' && $decision['reply'] !== '' && crm_whatsapp_is_in_24h_window($lead)) {

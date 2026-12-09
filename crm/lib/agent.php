@@ -6,10 +6,7 @@ require_once __DIR__ . '/storage.php';
 
 require_once __DIR__ . '/agent-demo-catalog.php';
 
-function crm_agent_batch_seconds(array $settings): int
-{
-    return crm_agent_demo_catalog_url($settings) === '' ? 3 : 10;
-}
+const CRM_AGENT_BATCH_SECONDS = 10;
 
 function crm_agent_settings(?array $settings = null): array
 {
@@ -17,7 +14,7 @@ function crm_agent_settings(?array $settings = null): array
     $agent = is_array($settings['whatsapp_agent'] ?? null) ? $settings['whatsapp_agent'] : [];
 
     return [
-        'batch_seconds' => crm_agent_batch_seconds($settings),
+        'batch_seconds' => CRM_AGENT_BATCH_SECONDS,
         'enabled' => ($agent['enabled'] ?? false) === true,
         'name' => trim((string) ($agent['name'] ?? '')) ?: 'Assistente IA',
         'instructions' => (string) ($agent['instructions'] ?? ''),

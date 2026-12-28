@@ -1,35 +1,73 @@
 <?php
 const AI_DEFAULT='gpt-4.1-mini';
+class AiConfigIssue extends RuntimeException {}
 function aiSecret($create=false){
  global $store;
- if(!function_exists('sodium_crypto_secretbox'))fail('Ative Sodium no PHP da hospedagem.',503);
+ if(!function_exists('sodium_crypto_secretbox')||!function_exists('sodium_crypto_secretbox_open'))
+  throw new AiConfigIssue('Ative a extensão Sodium na versão PHP usada pelo subdomínio.');
  $file=$store.'/.openai.key';
  if($create&&!file_exists($file)){
-  $old=umask(0077);
-  $handle=fopen($file,'xb');
-  umask($old);
-  if(!$handle)fail('Verifique a permissão de escrita em storage.',503);
-  fwrite($handle,random_bytes(32));fclose($handle);
+  if(!is_dir($store)||!is_writable($store))
+   throw new AiConfigIssue('Confira se a pasta storage existe e permite escrita pelo PHP.');
+  $bytes=random_bytes(32);
+  $handle=@fopen($file,'xb');
+  if(!$handle)throw new AiConfigIssue('Não foi possível criar .openai.key em storage. Confira as permissões da pasta.');
+  $ok=false;
+  try{
+   $private=function_exists('chmod')&&@chmod($file,0600);
+   clearstatcache(true,$file);
+   $mode=@fileperms($file);
+   if(!$private&&($mode===false||($mode&0077)!==0))
+    throw new AiConfigIssue('O PHP não conseguiu proteger .openai.key. Confira se chmod está disponível e a pasta pertence à conta.');
+   $ok=fwrite($handle,$bytes)===32&&fflush($handle);
+  }finally{
+   fclose($handle);
+   if(!$ok&&function_exists('unlink'))@unlink($file);
+  }
+  if(!$ok)throw new AiConfigIssue('Falha ao gravar .openai.key. Confira o espaço disponível em storage.');
  }
- if(!is_readable($file)||strlen($secret=file_get_contents($file))!==32)fail('Restaure storage/.openai.key ou configure uma nova chave.',503);
+ $secret=@file_get_contents($file);
+ if($secret===false||strlen($secret)!==32)
+  throw new AiConfigIssue('O arquivo storage/.openai.key está ausente, incompleto ou sem leitura. Restaure o arquivo privado do backup.');
  return $secret;
 }
 function aiConfigure(){
- $settings=seoRead('openai');
- $model=val('model')?:AI_DEFAULT;
- if(!preg_match('/^[a-zA-Z0-9._-]{1,90}$/D',$model)||strlen(val('style'))>6000)fail('Confira o modelo e reduza as instruções a 6.000 bytes.',422);
- $settings['model']=$model;
- $settings['style']=val('style');
- $settings['team']=isset($_POST['team']);
- $key=val('apiKey');
- if(isset($_POST['removeKey']))unset($settings['box']);
- elseif($key!==''){
-  if(!preg_match('/^sk-[A-Za-z0-9_-]{16,600}$/D',$key))fail('Confira a chave da API da OpenAI.',422);
-  $nonce=random_bytes(24);
-  $settings['box']=base64_encode($nonce.sodium_crypto_secretbox($key,$nonce,aiSecret(true)));
+ $stage='leitura';
+ $transaction=false;
+ try{
+  $settings=seoRead('openai');
+  $model=val('model')?:AI_DEFAULT;
+  if(!preg_match('/^[a-zA-Z0-9._-]{1,90}$/D',$model)||strlen(val('style'))>6000)
+   throw new AiConfigIssue('Confira o modelo e reduza as instruções a 6.000 bytes.');
+  $settings['model']=$model;
+  $settings['style']=val('style');
+  $settings['team']=isset($_POST['team']);
+  $key=val('apiKey');
+  if(isset($_POST['removeKey']))unset($settings['box']);
+  elseif($key!==''){
+   if(!preg_match('/^sk-[A-Za-z0-9_-]{16,600}$/D',$key))throw new AiConfigIssue('Cole somente a chave da API iniciada por sk-, sem aspas.');
+   $stage='arquivo privado';
+   $secret=aiSecret(true);
+   $stage='criptografia';
+   $nonce=random_bytes(24);
+   $settings['box']=base64_encode($nonce.sodium_crypto_secretbox($key,$nonce,$secret));
+  }
+  $stage='gravação no banco';
+  q('START TRANSACTION');$transaction=true;
+  seoWrite('openai',$settings);
+  $stage='registro da atividade';
+  audit('Preferências da OpenAI atualizadas');
+  $stage='confirmação no banco';
+  q('COMMIT');$transaction=false;
+  go();
+ }catch(Throwable $e){
+  if($transaction){try{q('ROLLBACK');}catch(Throwable $ignored){}}
+  $ref='AI-'.get_class($e).'-'.$e->getLine();
+  error_log($ref.' '.$stage.' '.$e->getCode());
+  $_SESSION['aiError']=$e instanceof AiConfigIssue?$e->getMessage():"Falha na etapa de $stage. Código $ref.";
+  global $mount;
+  header('Location: '.$mount.'/admin?page=ai',true,303);exit;
  }
- seoWrite('openai',$settings);
- audit('Preferências da OpenAI atualizadas');go();
 }
 function aiSchema($full){
  $str=['type'=>'string'];
@@ -53,7 +91,7 @@ function aiGenerate(){
  $brief=val('brief');$source=val('source');
  if(!($full?$brief:$source)||strlen($brief)>12000||strlen($source)>60000)fail('Confira o tema ou o texto. Limites de 12 KB de instruções e 60 KB de conteúdo.',422);
  $box=base64_decode($config['box']);
- $secret=aiSecret();
+ try{$secret=aiSecret();}catch(AiConfigIssue $e){fail($e->getMessage(),503);}
  $key=sodium_crypto_secretbox_open(substr($box,24),substr($box,0,24),$secret);
  if(!$key)fail('Cadastre novamente a chave no painel.',503);
  $bucket=hash('sha256','ai:'.$uid.':'.floor(time()/3600));
@@ -87,6 +125,10 @@ function aiGenerate(){
  fail('Resposta incompleta. Reduza o pedido ou reformule as instruções.',502);
 }
 function aiPreferences(){
+ if(isset($_SESSION['aiError'])){
+  echo '<p role="alert">Não foi possível confirmar o salvamento. '.h($_SESSION['aiError']).'</p>';
+  unset($_SESSION['aiError']);
+ }
  $config=seoRead('openai');
  echo '<details open><summary>OpenAI · '.(empty($config['box'])?'Configurar integração':'Chave salva').'</summary>';
  form('ai-config');

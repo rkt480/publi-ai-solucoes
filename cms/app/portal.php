@@ -106,4 +106,4 @@ if($item){
 if($news)echo '<section id="newsletter" class="mail between"><div><h2>Receba a newsletter</h2><p>Acompanhe as novidades da Publi AI.</p></div><a class="btn" href="'.h($news).'">Inscrever-se ↗</a></section>';
 echo '</main><footer><div class="wrap between"><b>'.h($name).'</b>';
 foreach($pages as $p)echo '<a href="'.portalUrl($p).'">'.h($p['title']).'</a>';
-echo '<a href="'.$home.'">Início ↑</a><a href="'.$home.'admin">Painel</a></div></footer></body></html>';
+echo '<a href="'.$home.'">Início ↑</a></div></footer></body></html>';

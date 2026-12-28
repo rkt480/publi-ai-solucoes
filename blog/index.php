@@ -11,7 +11,7 @@ function h($v){return htmlspecialchars($v??'',ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8')
 function fail($msg='Acesso negado', $code=403){http_response_code($code);exit(h($msg));}
 function headPage($title,$meta='',$exact=false){
  global $name,$mount;
- echo '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).($exact?'':' · '.h($name)).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3">'.$meta.'<body><header class="flex justify-between items-center"><a href="'.h($mount).'/">✳ '.h($name).'</a><a href="'.h($mount).'/admin">Painel</a></header><main>';
+ echo '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).($exact?'':' · '.h($name)).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3">'.$meta.'<body><header class="flex justify-between items-center"><a href="'.h($mount).'/">✳ '.h($name).'</a></header><main>';
 }
 if($path==='/compatibilidade'){
  header('Cache-Control: no-store');

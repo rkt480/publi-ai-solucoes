@@ -31,7 +31,8 @@ echo '<label class="check"><input type="checkbox" name="blank" '.(($a['blank']??
 foreach(['desktop'=>'Imagem principal','mobile'=>'Imagem para celular (opcional)'] as $key=>$label){
  echo '<div>';
  if(!empty($a[$key]))echo '<img src="'.h($mount.$a[$key]).'" alt="'.h($label).'">';
- field($label,$key,'file');
+ $size=$key==='desktop'?'1600 × 400 px':'800 × 400 px';
+ field($label.' <span style="display:inline-block;font-size:12px;color:#56647e">· Recomendado '.$size.'</span>',$key,'file');
  if($key==='mobile'&&!empty($a[$key]))echo '<label class="check"><input type="checkbox" name="clearMobile"> Usar imagem principal no celular</label>';
  echo '</div>';
 }

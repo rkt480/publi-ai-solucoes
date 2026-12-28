@@ -75,6 +75,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }
  if(!$user)fail();
  if($admin&&$op==='ai-config')aiConfigure();
+ if($write&&$op==='ai-cover')aiGenerate(true);
  if($write&&$op==='ai-generate')aiGenerate();
  if($admin&&$op==='seo'){saveOptions();audit('Configuração SEO');go();}
  if($write&&$op==='inline'){
@@ -97,7 +98,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  audit($op);go();
 }
 echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=2"><script defer src="'.h($mount).'/assets/panel.js?v=2"></script>';
-if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=4"></script>';
+if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=5"></script>';
 echo '</head><body>';
 if(!$user){
  echo '<article class="login"><div class="brand">Publi <span>AI</span></div><small>Gestão de conteúdo</small><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
@@ -135,7 +136,16 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
   echo '</select></label>';
  }
  echo '<textarea name="body">'.h(restoreMedia($p['body']??'')).'</textarea>';
- echo '<h2>Imagem de capa</h2><div class="pair">';
+ echo '<h2>Imagem de capa</h2>';
+ $aiCover=seoRead('openai');
+ if(!empty($aiCover['box'])&&($admin||!empty($aiCover['team']))){
+  echo '<button type="button" id="generateCover">Gerar capa pelo título</button>
+  <p>1600 × 900 px · Cada geração usa a API de imagens e pode gerar cobrança. Revise a descrição antes de salvar.</p>
+  <section id="coverReview"><p role="status"></p><canvas width="1600" height="900" hidden style="width:100%;height:auto;border-radius:12px"></canvas>
+  <button type="button" hidden id="useCover">Usar esta capa</button>
+  <button type="button" hidden id="dropCover">Descartar imagem</button></section>';
+ }
+ echo '<div class="pair">';
  field('Imagem','image','file');field('Descrição da nova imagem','alt');
  echo '</div><details '.($id?'open':'').'><summary>Botão e período de publicação</summary><div class="pair">';
  foreach(['cta'=>'Texto do botão','url'=>'Destino (/caminho ou https)','starts'=>'Início','ends'=>'Fim'] as $k=>$label){

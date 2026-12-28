@@ -1,3 +1,4 @@
+import {coverTools} from './cover.js'
 export function assistant(editor,form){
  const el=id=>document.getElementById(id)
  const field=k=>form.elements.namedItem(k)
@@ -5,6 +6,7 @@ export function assistant(editor,form){
  const titles={title:'Título',slug:'Endereço',summary:'Resumo',seoTitle:'Título SEO',description:'Descrição',focus:'Termo principal',secondary:'Termos secundários',socialTitle:'Título social',socialText:'Texto social',entities:'Assuntos',answer:'Resposta curta',cta:'Botão'}
  const isEdit=Number(field('id').value)>0
  const source=()=>[field('title').value,editor.getText()].join('\n').trim()
+ const cover=coverTools(form)
  let pending
  function preview(data,full){
   if(!data||Object.keys(titles).some(k=>typeof data[k]!=='string')||!data.title.trim()||!Array.isArray(data.faq)||data.faq.length>20||data.faq.some(x=>!x||typeof x.question!=='string'||typeof x.reply!=='string'||!x.question.trim()||!x.reply.trim()))throw Error('Confira o JSON. Use o formato gerado pelo prompt do painel.')
@@ -19,7 +21,7 @@ export function assistant(editor,form){
   el('proposal').hidden=false
   notice((full?'Ao aplicar, o corpo do artigo e os campos editoriais serão substituídos. ':'O corpo e o título existente serão mantidos. ')+(isEdit?'O endereço atual será preservado. ':'')+'Revise o SEO e as perguntas antes de salvar.')
  }
- function close(){el('proposal').hidden=true;pending=null;notice('')}
+ function close(){cover?.cancel();el('proposal').hidden=true;pending=null;notice('')}
  el('dismiss').onclick=close
  el('apply').onclick=()=>{
   const {data,full}=pending
@@ -48,6 +50,7 @@ export function assistant(editor,form){
    if(field('kind').value==='artigo'){field('schema').value='BlogPosting';field('toc').checked=true}
   }
   form.dispatchEvent(new Event('input'))
+  cover?.apply()
   close()
   notice('Sugestão aplicada. Revise as informações, os links e a imagem. Nada foi salvo ainda.')
   field('title').focus()
@@ -71,7 +74,9 @@ export function assistant(editor,form){
     const res=await fetch(location.pathname,{method:'POST',body})
     const raw=await res.text()
     if(!res.ok)throw Error(raw.length<200?raw:'Falha ao consultar a API. Confira a sessão e a configuração.')
-    preview(JSON.parse(raw),full)
+    const result=JSON.parse(raw)
+    preview(result,full)
+    if(full&&el('withCover')?.checked)await cover?.generate(result.title,true)
    }catch(e){notice(e instanceof SyntaxError?'Resposta inválida. Confira sua sessão.':e.message)}
    finally{el('full').disabled=el('optimize').disabled=false}
   }

@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body{background:#f8f6ee;color:#142f28;font:17px/1.6 system-ui}
+header,main{width:min(92%,1050px);margin:auto}
+header{padding:24px 0;border-bottom:2px solid;font-weight:700}
+header a:first-child{font-size:24px;letter-spacing:-1px}
+main{padding:40px 0 100px}
+article{max-width:720px;margin:auto}
+h1,h2,h3{font:normal clamp(44px,7vw,90px)/1.05 Georgia;letter-spacing:-.05em;margin:28px 0}
+h2,h3{font-size:34px;margin:12px 0}
+p,form,details,img{margin:20px 0}
+img{width:100%}
+.row{display:flex;align-items:center;gap:22px;flex-wrap:wrap;padding:26px 0;border-bottom:1px solid #bbc3b9}
+.row img{width:min(100%,260px)}
+.row strong{margin-right:auto}
+.row a,nav a,a:hover{text-decoration:underline}
+input,select,textarea,.tiptap{display:block;width:100%;padding:12px;background:white;border:1px solid #adb6ac;border-radius:6px;margin:5px 0 18px}
+.tiptap,textarea{min-height:280px}
+button,.btn{display:inline-block;background:#143d31;color:white;border-radius:30px;padding:10px 20px;margin:4px 4px 4px 0;font-weight:600}
+button:hover,.btn:hover,aside{background:#daf78f;color:#142f28}
+aside{padding:28px}
+summary{cursor:pointer;font-weight:bold}
+blockquote{padding-left:20px;border-left:4px solid}
+ul,ol{list-style:revert;padding-left:2em}
+pre{white-space:pre-wrap}
+main{overflow-wrap:anywhere}

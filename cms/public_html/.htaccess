@@ -1,0 +1,6 @@
+Options -Indexes
+RewriteEngine On
+# RewriteCond %{HTTP_HOST} ^(www\.)?antigo\.com$ [NC]
+# RewriteRule ^ https://novo.com%{REQUEST_URI} [R=301,L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteRule ^ index.php [L]

@@ -1,0 +1,8 @@
+.env
+node_modules/
+storage/
+public_html/uploads/*/
+*.zip
+!storage/
+storage/*/*
+!storage/*/.gitkeep

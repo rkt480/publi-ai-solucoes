@@ -53,7 +53,7 @@ Para redirecionar /blog/p/antigo para /blog/p/novo, publique novo, retire antigo
 
 No painel administrativo, abra OpenAI e salve uma chave de projeto. O modelo inicial é gpt-4.1-mini. Use um modelo compatível com Responses e JSON Schema estrito. Para atualizar apenas as instruções editoriais, deixe o campo da chave vazio. O painel informa se há chave salva. A validação pela API acontece na primeira geração.
 
-A integração usa cURL, Sodium e HTTPS. A credencial fica cifrada em cms_seo, registro openai. Preserve o arquivo privado .openai.key no diretório STORAGE_PATH (por padrão cms/storage) entre deploys e mantenha backup protegido separado do banco. Em migrações, restaure ambos ou cadastre outra chave. Remover no painel apaga a credencial do CMS. Para revogá-la, use a conta da OpenAI.
+A integração usa cURL, HTTPS e Sodium ou OpenSSL com AES-256-GCM. A credencial fica cifrada em cms_seo, registro openai. Preserve o arquivo privado .openai.key no diretório STORAGE_PATH (por padrão cms/storage) entre deploys e mantenha backup protegido separado do banco. Em migrações, restaure ambos ou cadastre outra chave. Remover no painel apaga a credencial do CMS. Para revogá-la, use a conta da OpenAI.
 
 O uso da API é opcional e pode gerar cobrança na conta vinculada. Só administradores têm acesso inicialmente. Ao habilitar a equipe, editores e redatores podem gerar conteúdo. Há um limite local de 20 pedidos por usuário por hora. As instruções gerais da marca são visíveis para os autores. Não coloque credenciais nelas.
 

@@ -3,8 +3,6 @@ const AI_DEFAULT='gpt-4.1-mini';
 class AiConfigIssue extends RuntimeException {}
 function aiSecret($create=false){
  global $store;
- if(!function_exists('sodium_crypto_secretbox')||!function_exists('sodium_crypto_secretbox_open'))
-  throw new AiConfigIssue('Ative a extensão Sodium na versão PHP usada pelo subdomínio.');
  $file=$store.'/.openai.key';
  if($create&&!file_exists($file)){
   if(!is_dir($store)||!is_writable($store))
@@ -31,6 +29,38 @@ function aiSecret($create=false){
   throw new AiConfigIssue('O arquivo storage/.openai.key está ausente, incompleto ou sem leitura. Restaure o arquivo privado do backup.');
  return $secret;
 }
+function aiSodium(){
+ return function_exists('sodium_crypto_secretbox')&&function_exists('sodium_crypto_secretbox_open');
+}
+function aiGcm(){
+ return function_exists('openssl_encrypt')&&function_exists('openssl_decrypt')
+  &&function_exists('openssl_get_cipher_methods')&&in_array('aes-256-gcm',openssl_get_cipher_methods(),true);
+}
+function aiSeal($key,$secret){
+ if(aiSodium()){
+  $nonce=random_bytes(24);
+  return base64_encode($nonce.sodium_crypto_secretbox($key,$nonce,$secret));
+ }
+ if(!aiGcm())throw new AiConfigIssue('Ative OpenSSL com AES-256-GCM ou Sodium no PHP do subdomínio.');
+ $iv=random_bytes(12);
+ $cipher=openssl_encrypt($key,'aes-256-gcm',$secret,OPENSSL_RAW_DATA,$iv,$tag,'cms-openai-v1',16);
+ if($cipher===false||strlen($tag)!==16)throw new AiConfigIssue('O OpenSSL não conseguiu proteger a chave.');
+ return 'gcm1:'.base64_encode($iv.$tag.$cipher);
+}
+function aiOpen($encoded,$secret){
+ $gcm=str_starts_with($encoded,'gcm1:');
+ $box=base64_decode($gcm?substr($encoded,5):$encoded,true);
+ if($box===false||strlen($box)<=($gcm?28:40))throw new AiConfigIssue('Cadastre novamente a chave da API.');
+ if($gcm){
+  if(!aiGcm())throw new AiConfigIssue('Ative OpenSSL ou salve a chave novamente com Sodium.');
+  $key=openssl_decrypt(substr($box,28),'aes-256-gcm',$secret,OPENSSL_RAW_DATA,substr($box,0,12),substr($box,12,16),'cms-openai-v1');
+ }else{
+  if(!aiSodium())throw new AiConfigIssue('Ative Sodium ou salve a chave novamente com OpenSSL.');
+  $key=sodium_crypto_secretbox_open(substr($box,24),substr($box,0,24),$secret);
+ }
+ if($key===false)throw new AiConfigIssue('Não foi possível abrir a credencial. Cadastre a chave novamente.');
+ return $key;
+}
 function aiConfigure(){
  $stage='leitura';
  $transaction=false;
@@ -49,8 +79,8 @@ function aiConfigure(){
    $stage='arquivo privado';
    $secret=aiSecret(true);
    $stage='criptografia';
-   $nonce=random_bytes(24);
-   $settings['box']=base64_encode($nonce.sodium_crypto_secretbox($key,$nonce,$secret));
+   $settings['box']=aiSeal($key,$secret);
+   if(!hash_equals($key,aiOpen($settings['box'],$secret)))throw new AiConfigIssue('Não foi possível confirmar a criptografia.');
   }
   $stage='gravação no banco';
   q('START TRANSACTION');$transaction=true;
@@ -90,10 +120,7 @@ function aiGenerate(){
  $full=val('mode')==='full';
  $brief=val('brief');$source=val('source');
  if(!($full?$brief:$source)||strlen($brief)>12000||strlen($source)>60000)fail('Confira o tema ou o texto. Limites de 12 KB de instruções e 60 KB de conteúdo.',422);
- $box=base64_decode($config['box']);
- try{$secret=aiSecret();}catch(AiConfigIssue $e){fail($e->getMessage(),503);}
- $key=sodium_crypto_secretbox_open(substr($box,24),substr($box,0,24),$secret);
- if(!$key)fail('Cadastre novamente a chave no painel.',503);
+ try{$key=aiOpen($config['box'],aiSecret());}catch(AiConfigIssue $e){fail($e->getMessage(),503);}
  $bucket=hash('sha256','ai:'.$uid.':'.floor(time()/3600));
  q('INSERT INTO @limits VALUES(?,1,NOW()) ON DUPLICATE KEY UPDATE hits=hits+1',$bucket);
  if(q('SELECT hits FROM @limits WHERE bucket=?',$bucket)->fetchColumn()>20)fail('Limite de 20 solicitações por hora atingido.',429);
@@ -131,6 +158,7 @@ function aiPreferences(){
  }
  $config=seoRead('openai');
  echo '<details open><summary>OpenAI · '.(empty($config['box'])?'Configurar integração':'Chave salva').'</summary>';
+ echo '<p>Proteção para novas chaves · '.(aiSodium()?'Sodium':(aiGcm()?'OpenSSL (AES-256-GCM)':'Ative OpenSSL ou Sodium no PHP')).'</p>';
  form('ai-config');
  echo '<label>Chave da API<input type="password" name="apiKey" autocomplete="new-password" placeholder="Deixe em branco para manter a chave salva"></label>';
  field('Modelo','model','text',$config['model']??AI_DEFAULT);

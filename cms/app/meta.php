@@ -27,9 +27,8 @@ if(!empty($options['ga'])){
  header("Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; img-src 'self' https://*.google-analytics.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
  $meta.='<script defer data-id="'.h($options['ga']).'" src="'.h($mount).'/assets/analytics.js"></script>';
 }
-headPage($seoTitle,$meta,true);
+if($filtered)$meta=str_replace('content="index,follow"','content="noindex,follow"',$meta);
 function articleContent($body,$s){
- if(!empty($s['author']))echo '<small>Por '.h($s['author']).'</small>';
  if(!empty($s['answer']))echo '<p><strong>'.h($s['answer']).'</strong></p>';
  if(!empty($s['toc'])){
   $links=[];
@@ -38,7 +37,7 @@ function articleContent($body,$s){
    $links[]='<li><a href="#'.$id.'">'.strip_tags($m[2]).'</a></li>';
    return '<'.$m[1].' id="'.$id.'">'.$m[2].'</'.$m[1].'>';
   },$body);
-  if($links)echo '<nav><strong>Neste artigo</strong><ol>'.implode('',$links).'</ol></nav>';
+  if($links)echo '<nav class="toc"><strong>Neste artigo</strong><ol>'.implode('',$links).'</ol></nav>';
  }
  echo $body;
  if(!empty($s['faq'])&&!empty($GLOBALS['showCampaigns']))echo '<!--ad:faq-->';

@@ -154,6 +154,7 @@ if($page==='account'){
 if($admin&&$page==='ai')aiPreferences();
 if($admin&&$page==='seo'){
  form('seo');
+ field('Link de inscrição na newsletter (opcional)','newsletter','text',$options['newsletter']??'');
  field('Google Search Console · token da meta tag','verify','text',$options['verify']??'');
  field('Google Analytics 4 · ID G-…','ga','text',$options['ga']??'');
  echo '<label>Redirecionamentos 301 de artigos · um par por linha<textarea name="routes" placeholder="slug-antigo slug-novo">';

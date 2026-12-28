@@ -1,4 +1,5 @@
 <?php
+const TOPICS=['ia'=>'Inteligência artificial','negocios'=>'Negócios','marketing'=>'Marketing','tecnologia'=>'Tecnologia'];
 function seoRead($key){
  try{
   $raw=q('SELECT payload FROM @seo WHERE slot=?',$key)->fetchColumn();
@@ -21,7 +22,7 @@ function absoluteUrl($url){
 }
 function seoInput(){
  $data=[];
- foreach(['seoTitle','description','focus','secondary','canonical','socialTitle','socialText','socialImage','entities','answer','schema','author'] as $key)$data[$key]=val($key);
+ foreach(['topic','seoTitle','description','focus','secondary','canonical','socialTitle','socialText','socialImage','entities','answer','schema','author'] as $key)$data[$key]=val($key);
  foreach(['canonical','socialImage'] as $key)if($data[$key]&&!validUrl($data[$key]))fail('Use um endereço HTTPS ou um caminho iniciado por barra.',422);
  if(!in_array($data['schema'],['','Article','BlogPosting','WebPage','NewsArticle'],true))fail();
  $data['noindex']=isset($_POST['noindex']);
@@ -35,6 +36,8 @@ function seoInput(){
  return $data;
 }
 function saveOptions(){
+ $newsletter=val('newsletter');
+ if($newsletter&&!validUrl($newsletter))fail('Confira o link da newsletter.',422);
  $ga=val('ga');$verify=val('verify');$routes=[];
  if($ga&&!preg_match('/^G-[A-Z0-9]+$/D',$ga))fail('Confira o ID do GA4.',422);
  if($verify&&!preg_match('/^[\w-]+$/D',$verify))fail('Informe apenas o token do Search Console.',422);
@@ -47,7 +50,7 @@ function saveOptions(){
   if(isset($routes[$to])||!q("SELECT id FROM @posts WHERE slug=? AND status='publicado' AND kind!='banner'",$to)->fetchColumn())fail('Confira o destino publicado e evite cadeias de redirecionamento.',422);
  }
  q('START TRANSACTION');
- seoWrite('options',compact('ga','verify','routes'));refreshSite();q('COMMIT');
+ seoWrite('options',compact('ga','verify','routes','newsletter'));refreshSite();q('COMMIT');
 }
 $options=seoRead('options');
 

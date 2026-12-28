@@ -1,5 +1,8 @@
 <?php
 $s=seoRead('post:'.$id);
+echo '<label>Categoria do artigo<select name="topic">';
+foreach([''=>'Geral']+TOPICS as $key=>$label)echo '<option value="'.$key.'" '.(($s['topic']??'')===$key?'selected':'').'>'.$label.'</option>';
+echo '</select></label>';
 echo '<section class="seo" data-base="'.h($base).'" data-name="'.h($name).'"><h2>Busca e descoberta</h2><div class="columns"><div>';
 foreach(['focus'=>'Palavra-chave principal','secondary'=>'Secundárias, separadas por vírgula','seoTitle'=>'Título SEO','description'=>'Meta description'] as $k=>$label)field($label,$k,'text',$s[$k]??'');
 echo '</div><div><small>PRÉVIA DE BUSCA</small><div id="preview"><small></small><div></div><p></p></div><output id="counts"></output><h3 id="score"></h3><small>Indicador editorial estimado</small><p id="metrics"></p><ul id="tips"></ul></div></div>';

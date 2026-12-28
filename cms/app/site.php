@@ -35,9 +35,13 @@ if($api){header('X-Robots-Tag: noindex');header('Content-Type: application/json'
  $all=q($list)->fetchAll();
  foreach($all as &$row)$row['body']=restoreMedia($row['body']);
  exit(json_encode($all));}
-$file=$store.'/cache/'.hash('sha256',serialize([3,$settings,$name,$base,$path])).'.html';
+$filtered=!$item&&(isset($_GET['categoria'])||isset($_GET['busca']));
+$topic=$filtered?(string)($_GET['categoria']??''):'';
+$term=$filtered?trim((string)($_GET['busca']??'')):'';
+if(strlen($term)>240)fail('Reduza a pesquisa.',422);
+$file=$store.'/cache/'.hash('sha256',serialize([4,$settings,$name,$base,$path])).'.html';
 $showCampaigns=($item['kind']??'')==='artigo';
-if(is_file($file)&&filemtime($file)>time()-600){
+if(!$filtered&&is_file($file)&&filemtime($file)>time()-600){
  if($showCampaigns)campaignOutput(file_get_contents($file),$item['id']);else readfile($file);
  exit;
 }
@@ -50,27 +54,8 @@ function picture($p){
  }
 }
 function actionLink($p){if($p['url'])echo '<a class="btn" href="'.h($p['url']).'">'.h($p['cta']?:'Saiba mais').' ↗</a>';}
-if($item){
- echo '<article><nav><a href="'.h($mount).'/">Início</a> / '.h($title).'</nav><h1>'.h($title).'</h1><p>'.h($item['summary']).'</p>';
- picture($item);
- if($showCampaigns)echo '<!--ad:before-->';
- articleContent($showCampaigns?campaignSlots($item['body']):$item['body'],$s);
- actionLink($item);
- if($showCampaigns)echo '<!--ad:end-->';
- echo '</article>';
-}else{
- foreach(q($select." AND kind='banner'") as $p){
- echo '<aside>';picture($p);echo '<h2>'.h($p['title']).'</h2>'.$p['body'];actionLink($p);echo '</aside>';
- }
- echo '<h1>Publicações</h1>';
- $rows=q($list)->fetchAll();
- if(!$rows)echo 'Ainda não há publicações.';
- foreach($rows as $p){
- echo '<a class="row" href="'.h($mount).'/p/'.h($p['slug']).'">';picture($p);
- echo '<div><small>'.date('d.m.Y',strtotime($p['starts'])).'</small><h2>'.h($p['title']).' ↗</h2>'.h($p['summary']).'</div></a>';
- }
-}
-echo '</main></body></html>';
+require ROOT.'/app/portal.php';
+if($filtered){ob_end_flush();exit;}
 $tmp=tempnam(dirname($file),'page');
 $html=ob_get_clean();
 file_put_contents($tmp,$html);rename($tmp,$file);

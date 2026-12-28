@@ -1,6 +1,7 @@
 <?php
 header('Cache-Control: private, no-store');
 ini_set('session.use_strict_mode','1');
+session_name('PUBLI_CMS');
 session_start(['cookie_secure'=>true,'cookie_httponly'=>true,'cookie_samesite'=>'Lax']);
 if(time()-($_SESSION['at']??0)>1800)$_SESSION=[];
 $_SESSION['at']=time();
@@ -13,7 +14,7 @@ $publish=$admin||$role==='Editor';
 $write=$publish||$role==='Redator';
 $first=!q('SELECT 1 FROM @users LIMIT 1')->fetchColumn();
 function val($k){return trim($_POST[$k]??'');}
-function go(){header('Location: /admin',true,303);exit;}
+function go(){global $mount;header('Location: '.$mount.'/admin',true,303);exit;}
 function audit($a){global $uid;q('INSERT INTO @events(actor,action) VALUES(?,?)',$uid,$a);}
 function passwordNew(){
  $p=$_POST['password']??'';
@@ -69,7 +70,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }else fail();
  audit($op);go();
 }
-headPage('Painel','<script defer src="/assets/editor.js"></script>');
+headPage('Painel','<script defer src="'.h($mount).'/assets/editor.js"></script>');
 if(!$user){
  echo '<article><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
  if(isset($_GET['reset'])){

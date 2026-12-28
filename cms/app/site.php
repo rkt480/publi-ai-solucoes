@@ -29,13 +29,13 @@ $schema=['@context'=>'https://schema.org','@type'=>$item?($item['kind']==='artig
 headPage($title,'<meta name="description" content="'.h($desc).'"><link rel="canonical" href="'.h($link).'"><meta property="og:title" content="'.h($title).'"><meta property="og:url" content="'.h($link).'"><meta property="og:description" content="'.h($desc).'">'.(empty($item['path'])?'':'<meta property="og:image" content="'.h($base.$item['path']).'">').'<script type="application/ld+json">'.json_encode($schema,JSON_HEX_TAG).'</script>');
 function picture($p){
  if($p['path']){
- $src=h($p['path']);$small=str_replace('.','-sm.',$src);
+ $src=h($GLOBALS["mount"].$p['path']);$small=str_replace('.','-sm.',$src);
  echo '<img src="'.$src.'" srcset="'.$small.' 640w, '.$src.' 1600w" alt="'.h($p['alt']).'">';
  }
 }
 function actionLink($p){if($p['url'])echo '<a class="btn" href="'.h($p['url']).'">'.h($p['cta']?:'Saiba mais').' ↗</a>';}
 if($item){
- echo '<article><nav><a href="/">Início</a> / '.h($title).'</nav><h1>'.h($title).'</h1><p>'.h($desc).'</p>';
+ echo '<article><nav><a href="'.h($mount).'/">Início</a> / '.h($title).'</nav><h1>'.h($title).'</h1><p>'.h($desc).'</p>';
  picture($item);echo $item['body'];actionLink($item);echo '</article>';
 }else{
  foreach(q($select." AND kind='banner'") as $p){
@@ -45,7 +45,7 @@ if($item){
  $rows=q($list)->fetchAll();
  if(!$rows)echo 'Ainda não há publicações.';
  foreach($rows as $p){
- echo '<a class="row" href="/p/'.h($p['slug']).'">';picture($p);
+ echo '<a class="row" href="'.h($mount).'/p/'.h($p['slug']).'">';picture($p);
  echo '<div><small>'.date('d.m.Y',strtotime($p['starts'])).'</small><h2>'.h($p['title']).' ↗</h2>'.h($p['summary']).'</div></a>';
  }
 }

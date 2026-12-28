@@ -1,14 +1,17 @@
 <?php
-require __DIR__.'/../config/init.php';
+require __DIR__.'/../cms/config/init.php';
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
 header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 $path=explode('?',$_SERVER['REQUEST_URI'])[0];
+if($path===$mount)$path='/';
+elseif(str_starts_with($path,$mount.'/'))$path=substr($path,strlen($mount));
+else fail('Confira o endereço do blog em SITE_URL.',404);
 function h($v){return htmlspecialchars($v??'',ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function fail($msg='Acesso negado', $code=403){http_response_code($code);exit(h($msg));}
 function headPage($title,$meta=''){
- global $name;
- echo '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' · '.h($name).'</title><link rel="stylesheet" href="/assets/site.css">'.$meta.'<body><header class="flex justify-between items-center"><a href="/">✳ '.h($name).'</a><a href="/admin">Painel</a></header><main>';
+ global $name,$mount;
+ echo '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).' · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css">'.$meta.'<body><header class="flex justify-between items-center"><a href="'.h($mount).'/">✳ '.h($name).'</a><a href="'.h($mount).'/admin">Painel</a></header><main>';
 }
 if($path==='/compatibilidade'){
  header('Cache-Control: no-store');

@@ -5,7 +5,7 @@ if(!in_array($kind,['artigo','pagina','banner'])||!in_array($status,['publicado'
 if(!val('title')||!preg_match('/^[a-z0-9-]{1,180}$/D',val('slug')))fail('Informe título e endereço curto.',422);
 $url=val('url');
 if($url&&!preg_match('~^(?:/(?!/)|https://[^/]+)[^\s\\\\]*$~D',$url))fail('Confira o destino.',422);
-if(str_starts_with($url,$base.'/'))$url=substr($url,strlen($base));
+if(str_starts_with($url,$base.'/'))$url=substr($url,strlen($base)-strlen($mount));
 function cleanNode($n){
  if($n instanceof DOMText)return h($n->textContent);
  $s='';
@@ -31,7 +31,7 @@ if($f&&$f['error']!==UPLOAD_ERR_NO_FILE){
  $dim=getimagesize($file);
  if(!$dim||$dim[1]>4*$dim[0]||$dim[0]*$dim[1]>12000000||($types[strtolower(pathinfo($f['name'],PATHINFO_EXTENSION))]??null)!==$mime||$dim['mime']!==$mime)fail('Imagem inválida.',422);
  $img=imagecreatefromstring(file_get_contents($file));
- $dir='/uploads/'.date('Y/m');$root=ROOT.'/public_html';
+ $dir='/uploads/'.date('Y/m');$root=ROOT.'/../blog';
  if(!is_dir($root.$dir))mkdir($root.$dir,0755,true);
  $stem=$dir.'/'.bin2hex(random_bytes(16));
  $web=function_exists('imagewebp');

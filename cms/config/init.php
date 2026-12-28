@@ -5,9 +5,15 @@ set_exception_handler(function(Throwable $e){
  error_log(get_class($e).' '.$e->getCode().' line '.$e->getLine());
  http_response_code(500); exit('Serviço indisponível. Confira a instalação.');
 });
-$c=parse_ini_file(ROOT.'/.env',false,INI_SCANNER_RAW);
+$env=ROOT.'/.env';
+if(!is_readable($env)){
+ http_response_code(503);
+ exit('Instalação pendente. Configure o arquivo privado do CMS e importe as tabelas no phpMyAdmin.');
+}
+$c=parse_ini_file($env,false,INI_SCANNER_RAW);
 date_default_timezone_set($c['APP_TIMEZONE']);
 $base=rtrim($c['SITE_URL'],'/');
+$mount=rtrim(parse_url($base,PHP_URL_PATH)??'','/');
 $store=$c['STORAGE_PATH']?:ROOT.'/storage';
 function q($sql,...$args){
  global $c;

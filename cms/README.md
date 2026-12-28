@@ -2,14 +2,14 @@
 
 ## Instalação na Hostinger
 
-1. Faça backup do site atual. Extraia o ZIP na pasta do domínio que contém public_html. Preserve os arquivos ocultos. Só o conteúdo de public_html deve ficar acessível pela web. Use a raiz de um domínio com HTTPS ativo e redirecionamento para HTTPS habilitado no painel.
-2. Selecione PHP 8.2 ou superior com PDO MySQL, DOM, fileinfo, GD com JPEG e PNG, sessões e mail. Recomenda-se 256 MB de memória. Ajuste upload_max_filesize e post_max_size para comportar o limite do aplicativo e o restante do formulário. Dê ao PHP permissão de escrita em storage e seus subdiretórios e em public_html/uploads.
+1. Faça backup do site atual. Mantenha admin/, blog/ e cms/ lado a lado no destino Git solucoes, junto a crm/ e landing-page/. Preserve os arquivos ocultos. Só o conteúdo de blog deve ficar acessível pela web. Use HTTPS ativo e redirecionamento para HTTPS habilitado no painel.
+2. Selecione PHP 8.2 ou superior com PDO MySQL, DOM, fileinfo, GD com JPEG e PNG, sessões e mail. Recomenda-se 256 MB de memória. Ajuste upload_max_filesize e post_max_size para comportar o limite do aplicativo e o restante do formulário. Dê ao PHP permissão de escrita em storage e seus subdiretórios e em blog/uploads.
 3. No hPanel localize o banco MariaDB do domínio e abra o phpMyAdmin. Selecione o banco correto e confirme que o prefixo cms_ está livre. Para outro prefixo substitua cms_ em todo o SQL antes de importar e ajuste DB_PREFIX. Em Importar escolha database/install.sql, UTF-8 e formato SQL. Execute e confirme as sete tabelas. A migração 001 é a mesma instalação. Nas atualizações faça backup e importe apenas versões posteriores em ordem.
-4. Copie .env.example para .env ao lado do README. Preencha DB_HOST, DB_DATABASE, DB_USERNAME e DB_PASSWORD com os dados do painel, usando aspas duplas nos valores. Defina SITE_URL com https e sem barra final. Deixe STORAGE_PATH vazio para usar storage ou indique caminho absoluto privado com cache, logs e backups. UPLOAD_MAX_SIZE usa bytes. Gere SETUP_KEY com pelo menos 32 caracteres aleatórios em um gerenciador de senhas.
+4. Copie .env.example para .env ao lado do README. Preencha DB_HOST, DB_DATABASE, DB_USERNAME e DB_PASSWORD com os dados do painel, usando aspas duplas nos valores. Defina SITE_URL com a URL completa do blog, por exemplo https://exemplo.com/solucoes/blog se solucoes estiver dentro de public_html ou https://exemplo.com/blog se solucoes for a raiz do domínio. Use sem barra final. Os caminhos abaixo são relativos ao blog. Deixe STORAGE_PATH vazio para usar storage ou indique caminho absoluto privado com cache, logs e backups. UPLOAD_MAX_SIZE usa bytes. Gere SETUP_KEY com pelo menos 32 caracteres aleatórios em um gerenciador de senhas.
 5. Abra /compatibilidade com essa chave. Confira versão, extensões, diretórios, limites e resultados das tabelas. Imagick é informativo. O conversor usa GD. Abra /admin, informe a chave, e-mail e senha de 12 a 72 bytes. Após criar a conta, esvazie SETUP_KEY para desligar o diagnóstico. Faça login. Sessões expiram após 30 minutos sem atividade.
 6. Em Cron Jobs do hPanel crie uma tarefa personalizada no menor intervalo permitido pelo plano, idealmente a cada minuto. Adapte o executável PHP e o caminho à conta.
 
-    /usr/bin/php /home/USUARIO/domains/DOMINIO/cron/run.php
+    /usr/bin/php /home/USUARIO/domains/DOMINIO/public_html/solucoes/cms/cron/run.php
 
 Se usar o modo PHP do painel, informe apenas o caminho do script conforme solicitado. A versão CLI deve ser 8.2 ou superior. A rotina publica, encerra, limpa cache e tokens e envia links de recuperação por mail. Confira a entrega na caixa de entrada. O link mais recente vale 30 minutos. A precisão dos horários depende do intervalo do cron.
 
@@ -23,20 +23,18 @@ GET /api/p devolve um array JSON de artigos e páginas publicados em ordem decre
 
 ## Domínio e migração
 
-Aponte o domínio para o plano pelo hPanel usando os registros indicados para a conta. Ative o SSL. Para migrar, faça backup, pause edições e cron, copie a estrutura para a pasta do novo domínio e atualize SITE_URL, caminhos absolutos e cron. Limpe os HTML de storage/cache. Confira mídia, links externos, sitemap e acesso administrativo. No domínio antigo mantenha DNS e SSL ativos e habilite as duas linhas comentadas de public_html/.htaccess substituindo os domínios e escapando pontos na expressão regular. O redirecionamento preserva caminho e consulta. Não aplique a regra ao novo domínio.
+Aponte o domínio para o plano pelo hPanel usando os registros indicados para a conta. Ative o SSL. Para migrar, faça backup, pause edições e cron, copie a estrutura para a pasta do novo domínio e atualize SITE_URL, caminhos absolutos e cron. Limpe os HTML de storage/cache. Confira mídia, links externos, sitemap e acesso administrativo. No domínio antigo mantenha DNS e SSL ativos e habilite as duas linhas comentadas de blog/.htaccess substituindo os domínios e escapando pontos na expressão regular. O redirecionamento preserva caminho e consulta. Não aplique a regra ao novo domínio.
 
 ## Backup e restauração
 
 Pause gravações e cron. Exporte todas as tabelas do prefixo em SQL pelo phpMyAdmin com estrutura e dados. Copie uploads, código, arquivos ocultos e configuração. Guarde o conjunto datado e criptografado fora da raiz pública. Para restaurar importe a exportação em um banco vazio, recoloque arquivos e permissões, ajuste .env e esvazie cache. Confira acesso e conteúdo antes de reativar cron e tráfego. Preserve o conjunto anterior para reversão.
 
-## Recompilação opcional no computador de desenvolvimento
+## Deploy pelo Git
+
+Use main e o destino solucoes. Mantenha o bloqueio de cms/.htaccess. O endereço admin/ na pasta do projeto redireciona a blog/admin. Preserve cms/.env, cms/storage e blog/uploads a cada deploy. Não substitua o .htaccess da raiz pelo do blog.
+
+## Compilação opcional dentro de cms/
 
     npm ci
-    ./node_modules/.bin/esbuild resources/editor.js --bundle --minify --outfile=public_html/assets/editor.js
-    ./node_modules/.bin/tailwindcss -i resources/site.css -o public_html/assets/site.css --content './{app,public_html}/*.php' --minify
-
-Os arquivos compilados estão em public_html/assets. Nenhum comando de compilação é necessário na hospedagem.
-
-## Publicação pelo Git
-
-Use apenas o conteúdo de cms/ no diretório pai da raiz pública de um domínio dedicado. Exclua o .htaccess da raiz de cms/ na cópia, mantendo os dois de public_html. Esse bloqueio protege a árvore de fontes caso o repositório inteiro esteja na web. Preserve .env, storage e uploads em atualizações.
+    ./node_modules/.bin/esbuild resources/editor.js --bundle --minify --outfile=../blog/assets/editor.js
+    ./node_modules/.bin/tailwindcss -i resources/site.css -o ../blog/assets/site.css --content './app/*.php,../blog/*.php' --minify

@@ -88,7 +88,7 @@ function aiGenerate(){
 }
 function aiPreferences(){
  $config=seoRead('openai');
- echo '<details><summary>OpenAI · '.(empty($config['box'])?'Configurar integração':'Chave salva').'</summary>';
+ echo '<details open><summary>OpenAI · '.(empty($config['box'])?'Configurar integração':'Chave salva').'</summary>';
  form('ai-config');
  echo '<label>Chave da API<input type="password" name="apiKey" autocomplete="new-password" placeholder="Deixe em branco para manter a chave salva"></label>';
  field('Modelo','model','text',$config['model']??AI_DEFAULT);

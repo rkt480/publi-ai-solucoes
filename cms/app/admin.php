@@ -15,7 +15,16 @@ $publish=$admin||$role==='Editor';
 $write=$publish||$role==='Redator';
 $first=!q('SELECT 1 FROM @users LIMIT 1')->fetchColumn();
 function val($k){return trim($_POST[$k]??'');}
-function go(){global $mount;header('Location: '.$mount.'/admin',true,303);exit;}
+function go(){
+ global $mount,$op;
+ $dest=['ai-config'=>'ai','name'=>'settings','add'=>'users','seo'=>'seo','save'=>'posts'];
+ $url=$mount.'/admin';
+ if(isset($dest[$op])){
+  $_SESSION['flash']=match($op){'save'=>'Conteúdo salvo.','add'=>'Usuário cadastrado.',default=>'Configurações salvas.'};
+  $url.='?page='.$dest[$op];
+ }
+ header('Location: '.$url,true,303);exit;
+}
 function audit($a){global $uid;q('INSERT INTO @events(actor,action) VALUES(?,?)',$uid,$a);}
 function passwordNew(){
  $p=$_POST['password']??'';
@@ -24,7 +33,7 @@ function passwordNew(){
 }
 function form($op){
  global $csrf;
- echo '<form method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'.$csrf.'"><input type="hidden" name="op" value="'.$op.'">';
+ echo '<form '.($op==='save'?'id="writing"':'').' method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="'.$csrf.'"><input type="hidden" name="op" value="'.$op.'">';
 }
 function field($label,$k,$type='text',$value=''){
  echo '<label>'.$label.'<input type="'.$type.'" name="'.$k.'" value="'.h($value).'"></label>';
@@ -85,9 +94,11 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }else fail();
  audit($op);go();
 }
-headPage('Painel','<script defer src="'.h($mount).'/assets/editor.js?v=3"></script>');
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=1"><script defer src="'.h($mount).'/assets/panel.js?v=1"></script>';
+if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=3"></script>';
+echo '</head><body>';
 if(!$user){
- echo '<article><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
+ echo '<article class="login"><div class="brand">Publi <span>AI</span></div><small>Gestão de conteúdo</small><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
  if(isset($_GET['reset'])){
  form('reset');field('','token','hidden',$_GET['reset']);field('Nova senha','password','password');submitForm('Redefinir senha');exit;
  }
@@ -97,43 +108,58 @@ if(!$user){
  if(!$first){echo '<details><summary>Esqueci minha senha</summary>';form('recover');field('E-mail','email','email');submitForm('Enviar link');}
  exit;
 }
-echo '<nav class="flex justify-between items-center">'.h($role);
-form('logout');submitForm('Sair');echo '</nav>';
+require ROOT.'/app/sidebar.php';
 if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  $id=(int)($_GET['edit']??0);
  $p=$id?q('SELECT * FROM @posts WHERE id=?',$id)->fetch():[];
  if($id&&(!$p||(!$publish&&($p['author']!=$uid||$p['status']!=='rascunho'))))fail();
- echo '<h1>'.($id?'Editar':'Novo conteúdo').'</h1>';form('save');
- field('','id','hidden',$id);aiPanel();
+ form('save');
+ field('','id','hidden',$id);aiPanel();echo '<h2>Publicação</h2><div class="pair">';
  foreach(['kind'=>($publish?['artigo','pagina','banner']:['artigo']),'status'=>($publish?['rascunho','publicado','agendado','encerrado']:['rascunho'])] as $k=>$opts){
- echo '<select name="'.$k.'">';
+ echo '<label>'.($k==='kind'?'Tipo':'Situação').'<select name="'.$k.'">';
  foreach($opts as $o)echo '<option '.(($p[$k]??'')===$o?'selected':'').'>'.$o.'</option>';
- echo '</select>';
+ echo '</select></label>';
  }
- foreach(['title'=>'Título','slug'=>'Endereço curto (letras minúsculas, números e hífens)','summary'=>'Resumo para busca','cta'=>'Texto do botão','url'=>'Destino do botão (/caminho ou https)','starts'=>'Início','ends'=>'Fim'] as $k=>$label)field($label,$k,in_array($k,['starts','ends'])?'datetime-local':'text',$p[$k]??'');
- field('Imagem','image','file');field('Descrição da nova imagem','alt');
- echo '<textarea name="body">'.h(restoreMedia($p['body']??'')).'</textarea>';require ROOT.'/app/fields.php';submitForm('Salvar');exit;
-}
-echo '<h1>Conteúdo</h1>';
-if($write)echo '<a class="btn" href="?new">+ Criar conteúdo</a>';
-foreach(q('SELECT id,title,status,author,views FROM @posts ORDER BY id DESC') as $p){
- if(!$publish&&$write&&$p['author']!=$uid)continue;
- echo '<div class="row"><strong>'.h($p['title']).'</strong> '.h($p['status']).' · '.$p['views'].' visualizações ';
- if($publish||($write&&$p['status']==='rascunho'))echo '<a href="?edit='.$p['id'].'">Editar ↗</a>';
  echo '</div>';
+ foreach(['title'=>'Título','slug'=>'Endereço curto (letras minúsculas, números e hífens)','summary'=>'Resumo para busca'] as $k=>$label)field($label,$k,'text',$p[$k]??'');
+ echo '<h2>Texto</h2><textarea name="body">'.h(restoreMedia($p['body']??'')).'</textarea>';
+ echo '<h2>Imagem de capa</h2><div class="pair">';
+ field('Imagem','image','file');field('Descrição da nova imagem','alt');
+ echo '</div><details '.($id?'open':'').'><summary>Botão e período de publicação</summary><div class="pair">';
+ foreach(['cta'=>'Texto do botão','url'=>'Destino (/caminho ou https)','starts'=>'Início','ends'=>'Fim'] as $k=>$label){
+  $date=in_array($k,['starts','ends']);
+  $value=$p[$k]??'';
+  field($label,$k,$date?'datetime-local':'text',$date&&$value?date('Y-m-d\TH:i',strtotime($value)):$value);
+ }
+ echo '</div></details>';
+ require ROOT.'/app/fields.php';
+ echo '<div class="save"><a href="?page=posts">Cancelar</a><button id="save">Salvar</button></div></form>';exit;
 }
-echo '<details><summary>Alterar senha</summary>';form('password');field('Senha atual','old','password');field('Nova senha','password','password');submitForm('Alterar');echo '</details>';
-if($admin){
- aiPreferences();
- echo '<details><summary>SEO, Analytics e redirecionamentos</summary>';
+if(in_array($page,['posts','metrics','schedule']))require ROOT.'/app/library.php';
+if($page==='account'){
+ echo '<h2>Alterar senha</h2>';form('password');field('Senha atual','old','password');field('Nova senha','password','password');submitForm('Alterar senha');
+}
+if($admin&&$page==='ai')aiPreferences();
+if($admin&&$page==='seo'){
  form('seo');
  field('Google Search Console · token da meta tag','verify','text',$options['verify']??'');
  field('Google Analytics 4 · ID G-…','ga','text',$options['ga']??'');
  echo '<label>Redirecionamentos 301 de artigos · um par por linha<textarea name="routes" placeholder="slug-antigo slug-novo">';
  foreach($options['routes']??[] as $from=>$to)echo h("$from $to")."\n";
  echo '</textarea></label>';
- submitForm('Salvar configurações SEO');echo '</details>';
- form('name');field('Nome do site','name','text',$name);submitForm('Atualizar');
- echo '<details><summary>Adicionar usuário</summary>';form('add');field('E-mail','email','email');field('Senha inicial','password','password');echo '<select name="role"><option>'.implode('</option><option>',$roles).'</option></select>';submitForm('Cadastrar');echo '</details><h2>Atividade recente</h2>';
- foreach(q('SELECT created,email,action FROM @events LEFT JOIN @users ON actor=@users.id ORDER BY created DESC LIMIT 30') as $e)echo '<p>'.h(implode(' · ',$e)).'</p>';
+ submitForm('Salvar configurações SEO');
 }
+if($admin&&$page==='settings'){
+ form('name');field('Nome do site','name','text',$name);submitForm('Atualizar');
+}
+if($admin&&$page==='users'){
+ foreach(q('SELECT email,role FROM @users ORDER BY email') as $member)echo '<section class="entry"><strong>'.h($member['email']).'</strong><span>'.h($member['role']).'</span></section>';
+ echo '<details><summary>Adicionar usuário</summary>';form('add');field('E-mail','email','email');field('Senha inicial','password','password');echo '<select name="role"><option>'.implode('</option><option>',$roles).'</option></select>';submitForm('Cadastrar');echo '</details>';
+}
+if($admin&&$page==='history'){
+ $labels=['add'=>'Cadastro de usuário','name'=>'Nome atualizado','password'=>'Alteração de senha','save'=>'Conteúdo salvo'];
+ foreach(q('SELECT created,email,action FROM @events e LEFT JOIN @users u ON e.actor=u.id ORDER BY e.id DESC LIMIT 30') as $e){
+  echo '<section class="entry"><div><strong>'.h($labels[$e['action']]??$e['action']).'</strong><div class="sub">'.h($e['email']??'Sistema').'</div></div><time>'.date('d/m/Y H:i',strtotime($e['created'])).'</time></section>';
+ }
+}
+echo '</main></body></html>';

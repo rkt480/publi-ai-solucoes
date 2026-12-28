@@ -1,7 +1,7 @@
 <?php
-function uploadImage(){
+function uploadImage($field='image'){
  global $c;
-$f=$_FILES['image']??null;
+$f=$_FILES[$field]??null;
 if($f&&$f['error']!==UPLOAD_ERR_NO_FILE){
  if($f['error']||$f['size']>$c['UPLOAD_MAX_SIZE']||!val('alt'))fail('Confira o tamanho e descreva a imagem.',422);
  $file=$f['tmp_name'];$mime=mime_content_type($file);

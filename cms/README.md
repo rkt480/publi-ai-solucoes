@@ -58,3 +58,13 @@ A integração usa cURL, HTTPS e Sodium ou OpenSSL com AES-256-GCM. A credencial
 O uso da API é opcional e pode gerar cobrança na conta vinculada. Só administradores têm acesso inicialmente. Ao habilitar a equipe, editores e redatores podem gerar conteúdo. Há um limite local de 20 pedidos por usuário por hora. As instruções gerais da marca são visíveis para os autores. Não coloque credenciais nelas.
 
 Em Criar conteúdo, descreva o tema para gerar artigo e SEO ou cole o artigo no editor e clique em Preencher SEO. A segunda opção envia também o título e texto do editor. A requisição usa store=false. Para trabalhar sem a API use o prompt copiável, cole o JSON de volta e revise. Aplicar não grava nem publica. O modo SEO preserva o corpo. O endereço de artigos existentes permanece igual. Confira fatos, autoria, canonical, links, imagens, texto alternativo e destino do botão antes de publicar. Ao editar conteúdo já publicado, Salvar mantém o estado escolhido.
+
+## Banners em artigos
+
+Na primeira instalação da atualização, abra Banners como administrador. O painel cria a tabela banners com o prefixo configurado. Se faltar permissão, importe apenas cms/database/migrations/003.sql com o prefixo correto. Inclua a tabela nos backups.
+
+Administradores e editores podem cadastrar campanhas. A imagem principal também atende celulares se não houver alternativa para telas de até 680 px. Para WhatsApp, informe apenas os dígitos com código do país e DDD. Para exibição manual, selecione a posição manual, salve e escolha o anúncio na seção Texto do artigo. Um marcador [banner:ID] em parágrafo próprio é substituído na página pública. Remova esse parágrafo para retirar o espaço. A geração de um novo corpo com IA substitui marcadores existentes.
+
+O início e o fim usam o fuso do CMS e são verificados em cada acesso, inclusive com cache de artigo. O sorteio é por espaço automático e evita repetir o último anúncio quando há alternativa. Só contam parágrafos de texto fora de tabelas, citações e listas. Se não houver a seção ou o parágrafo escolhido, o espaço não aparece. A posição manual fixa o anúncio selecionado.
+
+A contagem depende de JavaScript e registra uma impressão por ocorrência quando pelo menos metade da imagem entra na área visível ou há um clique. CTR representa cliques divididos por impressões. Não há identificação de usuários únicos nem filtragem de tráfego automatizado. O total é acumulado por cadastro, inclusive após edição. Para separar relatórios, crie outro cadastro.

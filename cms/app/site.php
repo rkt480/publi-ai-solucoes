@@ -1,4 +1,6 @@
 <?php
+require ROOT.'/app/campaigns.php';
+if($path==='/campaign-event')campaignEvent();
 if($_SERVER['REQUEST_METHOD']!=='GET'&&$_SERVER['REQUEST_METHOD']!=='HEAD')fail('Método inválido',405);
 if($path==='/robots.txt'){
  header('Content-Type: text/plain');exit("User-agent: *\nDisallow: $mount/admin\nSitemap: $base/sitemap.xml");
@@ -33,8 +35,12 @@ if($api){header('X-Robots-Tag: noindex');header('Content-Type: application/json'
  $all=q($list)->fetchAll();
  foreach($all as &$row)$row['body']=restoreMedia($row['body']);
  exit(json_encode($all));}
-$file=$store.'/cache/'.hash('sha256',serialize([2,$settings,$name,$base,$path])).'.html';
-if(is_file($file)&&filemtime($file)>time()-600){readfile($file);exit;}
+$file=$store.'/cache/'.hash('sha256',serialize([3,$settings,$name,$base,$path])).'.html';
+$showCampaigns=($item['kind']??'')==='artigo';
+if(is_file($file)&&filemtime($file)>time()-600){
+ if($showCampaigns)campaignOutput(file_get_contents($file),$item['id']);else readfile($file);
+ exit;
+}
 ob_start();
 require ROOT.'/app/meta.php';
 function picture($p){
@@ -46,7 +52,12 @@ function picture($p){
 function actionLink($p){if($p['url'])echo '<a class="btn" href="'.h($p['url']).'">'.h($p['cta']?:'Saiba mais').' ↗</a>';}
 if($item){
  echo '<article><nav><a href="'.h($mount).'/">Início</a> / '.h($title).'</nav><h1>'.h($title).'</h1><p>'.h($item['summary']).'</p>';
- picture($item);articleContent($item['body'],$s);actionLink($item);echo '</article>';
+ picture($item);
+ if($showCampaigns)echo '<!--ad:before-->';
+ articleContent($showCampaigns?campaignSlots($item['body']):$item['body'],$s);
+ actionLink($item);
+ if($showCampaigns)echo '<!--ad:end-->';
+ echo '</article>';
 }else{
  foreach(q($select." AND kind='banner'") as $p){
  echo '<aside>';picture($p);echo '<h2>'.h($p['title']).'</h2>'.$p['body'];actionLink($p);echo '</aside>';
@@ -61,4 +72,6 @@ if($item){
 }
 echo '</main></body></html>';
 $tmp=tempnam(dirname($file),'page');
-file_put_contents($tmp,ob_get_contents());rename($tmp,$file);
+$html=ob_get_clean();
+file_put_contents($tmp,$html);rename($tmp,$file);
+if($showCampaigns)campaignOutput($html,$item['id']);else echo $html;

@@ -1,5 +1,6 @@
 <?php
 require ROOT.'/app/ai.php';
+require ROOT.'/app/campaigns.php';
 header('Cache-Control: private, no-store');
 ini_set('session.use_strict_mode','1');
 session_name('PUBLI_CMS');
@@ -17,7 +18,7 @@ $first=!q('SELECT 1 FROM @users LIMIT 1')->fetchColumn();
 function val($k){return trim($_POST[$k]??'');}
 function go(){
  global $mount,$op;
- $dest=['ai-config'=>'ai','name'=>'settings','add'=>'users','seo'=>'seo','save'=>'posts'];
+ $dest=['campaign'=>'banners','toggle'=>'banners','ai-config'=>'ai','name'=>'settings','add'=>'users','seo'=>'seo','save'=>'posts'];
  $url=$mount.'/admin';
  if(isset($dest[$op])){
   $_SESSION['flash']=match($op){'save'=>'Conteúdo salvo.','add'=>'Usuário cadastrado.',default=>'Configurações salvas.'};
@@ -82,6 +83,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   if(!$mid)fail('Selecione uma imagem.',422);
   audit('Imagem no editor');header('Content-Type: application/json');exit(json_encode(['src'=>$mount.$src]));
  }
+ if($publish&&in_array($op,['toggle','campaign'],true))campaignSave();
  if($op==='logout'){audit('Saída');session_destroy();go();}
  if($op==='password'&&password_verify($_POST['old'],$user['password'])){
  q('UPDATE @users SET password=?,version=version+1,token=NULL WHERE id=?',passwordNew(),$uid);
@@ -94,8 +96,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }else fail();
  audit($op);go();
 }
-echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=1"><script defer src="'.h($mount).'/assets/panel.js?v=1"></script>';
-if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=3"></script>';
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=2"><script defer src="'.h($mount).'/assets/panel.js?v=2"></script>';
+if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=4"></script>';
 echo '</head><body>';
 if(!$user){
  echo '<article class="login"><div class="brand">Publi <span>AI</span></div><small>Gestão de conteúdo</small><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
@@ -109,6 +111,7 @@ if(!$user){
  exit;
 }
 require ROOT.'/app/sidebar.php';
+if($publish&&$page==='banners')require ROOT.'/app/banner-panel.php';
 if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  $id=(int)($_GET['edit']??0);
  $p=$id?q('SELECT * FROM @posts WHERE id=?',$id)->fetch():[];
@@ -122,7 +125,16 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  }
  echo '</div>';
  foreach(['title'=>'Título','slug'=>'Endereço curto (letras minúsculas, números e hífens)','summary'=>'Resumo para busca'] as $k=>$label)field($label,$k,'text',$p[$k]??'');
- echo '<h2>Texto</h2><textarea name="body">'.h(restoreMedia($p['body']??'')).'</textarea>';
+ echo '<h2>Texto</h2>';
+ if(campaignsReady()){
+  echo '<label>Inserir banner manual no cursor<select id="manualBanner"><option value="">Escolher banner…</option>';
+  foreach(q('SELECT id,advertiser,creative FROM @banners ORDER BY advertiser') as $banner){
+   $cfg=json_decode($banner['creative'],true);
+   if($cfg['place']==='manual'&&(!$cfg['posts']||in_array($id,$cfg['posts'])))echo '<option value="'.$banner['id'].'">'.h($banner['advertiser']).' #'.$banner['id'].'</option>';
+  }
+  echo '</select></label>';
+ }
+ echo '<textarea name="body">'.h(restoreMedia($p['body']??'')).'</textarea>';
  echo '<h2>Imagem de capa</h2><div class="pair">';
  field('Imagem','image','file');field('Descrição da nova imagem','alt');
  echo '</div><details '.($id?'open':'').'><summary>Botão e período de publicação</summary><div class="pair">';

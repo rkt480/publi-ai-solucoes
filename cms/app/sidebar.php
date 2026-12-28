@@ -6,6 +6,7 @@ $groups=['Publicação'=>['posts'=>['file-text','Conteúdos'],'schedule'=>['cale
 'Desempenho'=>['metrics'=>['chart-column','Visualizações']],
 'Administração'=>['account'=>['user-round','Minha conta']]];
 if($write)$groups['Publicação']['write']=['square-pen','Criar conteúdo'];
+if($publish)$groups['Publicação']['banners']=['image','Banners'];
 if($admin){
  $groups['Desempenho']['seo']=['search','SEO e Analytics'];
  $groups['Administração']=['ai'=>['sparkles','OpenAI'],'users'=>['users','Usuários'],'history'=>['history','Atividade'],'settings'=>['settings','Ajustes']]+$groups['Administração'];
@@ -25,6 +26,7 @@ foreach($groups as $group=>$items){
 echo '</nav><footer><a href="?page=account">'.h($user['email']).'</a>';
 form('logout');echo '<button aria-label="Sair" title="Sair">'.icon('log-out').'</button></form></footer></aside>';
 $descriptions=[
+ 'banners'=>'Gerencie anúncios dentro dos artigos e acompanhe o desempenho de cada campanha.',
  'posts'=>'Encontre e organize os artigos, páginas e banners do blog.',
  'schedule'=>'Confira os próximos conteúdos em ordem de publicação.',
  'metrics'=>'Acessos acumulados às páginas e aos artigos, incluindo visitas repetidas.',

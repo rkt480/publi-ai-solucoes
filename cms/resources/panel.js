@@ -1,5 +1,5 @@
-import {createIcons,Globe,FileText,SquarePen,CalendarDays,ChartColumn,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen} from 'lucide'
-createIcons({icons:{Globe,FileText,SquarePen,CalendarDays,ChartColumn,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen}})
+import {createIcons,Globe,Image,FileText,SquarePen,CalendarDays,ChartColumn,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen} from 'lucide'
+createIcons({icons:{Globe,Image,FileText,SquarePen,CalendarDays,ChartColumn,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen}})
 const toggle=document.querySelector('#toggle')
 function drawer(open){
  document.body.classList.toggle('opened',open)
@@ -38,4 +38,20 @@ if(form){
  form.addEventListener('input',()=>dirty=true)
  form.addEventListener('submit',()=>dirty=false)
  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}})
+}
+
+const place=document.querySelector('#place')
+if(place){
+ const scope=document.querySelector('#scope')
+ function render(){
+  document.querySelector('#targets').hidden=scope.value==='all'
+  document.querySelector('#interval').hidden=place.value!=='every'
+  document.querySelector('#placementHelp').textContent=({
+   manual:'Salve o banner. No editor do artigo, posicione o cursor no parágrafo anterior e escolha o banner na seção Texto.',
+   faq:'Aparece somente em artigos com perguntas frequentes.',
+   third:'Aparece em artigos com pelo menos três parágrafos.'
+  })[place.value]||''
+ }
+ place.onchange=scope.onchange=render
+ render()
 }

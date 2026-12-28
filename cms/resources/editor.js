@@ -20,6 +20,18 @@ if(input){
   b.type='button';b.textContent=label;b.onclick=action;bar.append(b)
  }
  const chain=()=>editor.chain().focus()
+ const manual=document.querySelector('#manualBanner')
+ if(manual){
+  const kind=form.elements.namedItem('kind')
+  const show=()=>manual.parentElement.hidden=kind.value!=='artigo'
+  kind.addEventListener('change',show);show()
+  manual.onchange=()=>{
+   if(!manual.value)return
+   if(editor.state.selection.$from.depth!==1){alert('Posicione o cursor em um parágrafo fora de listas e tabelas.');manual.value='';return}
+   chain().insertContentAt(editor.state.selection.$from.after(1),{type:'paragraph',content:[{type:'text',text:'[banner:'+manual.value+']'}]}).run()
+   manual.value=''
+  }
+ }
  for(const [label,command] of Object.entries({'Negrito':'toggleBold','Itálico':'toggleItalic','H2':'toggleHeading','H3':'toggleHeading','Lista':'toggleBulletList','Citação':'toggleBlockquote','Tabela':'insertTable','+ Linha':'addRowAfter','+ Coluna':'addColumnAfter','Remover tabela':'deleteTable','Desfazer':'undo'})){
   button(label,()=>chain()[command]({level:label==='H3'?3:2,rows:3,cols:2}).run())
  }

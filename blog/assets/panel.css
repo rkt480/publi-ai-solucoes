@@ -98,3 +98,11 @@ summary::marker{color:#687793}
  details,.assistant{padding:16px}
  meter{max-width:100px}
 }
+
+.campaign{display:flex;align-items:center;gap:20px;border-top:1px solid var(--line);padding:22px 0;flex-wrap:wrap}
+.campaign>img{width:150px;max-height:100px;object-fit:contain}
+.campaign>div:first-of-type{flex:1;min-width:200px}
+.campaign h2,.campaign p,.campaign form{margin:8px 0}
+.campaign p{color:var(--muted);font-size:13px}
+.campaign button{background:white;border:1px solid var(--line);color:var(--ink)}
+#targets{max-height:260px;overflow:auto;background:white;border-radius:12px;padding:4px 16px;margin-bottom:22px}

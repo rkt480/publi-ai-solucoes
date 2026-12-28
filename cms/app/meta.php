@@ -41,6 +41,7 @@ function articleContent($body,$s){
   if($links)echo '<nav><strong>Neste artigo</strong><ol>'.implode('',$links).'</ol></nav>';
  }
  echo $body;
+ if(!empty($s['faq'])&&!empty($GLOBALS['showCampaigns']))echo '<!--ad:faq-->';
  if(!empty($s['faq']))echo '<h2>Perguntas frequentes</h2>';
  foreach($s['faq']??[] as [$question,$reply])echo '<details><summary>'.h($question).'</summary><p>'.h($reply).'</p></details>';
 }

@@ -21,10 +21,11 @@ function absoluteUrl($url){
  return str_starts_with($url,'/')?substr($base,0,strlen($base)-strlen($mount)).$url:$url;
 }
 function seoInput(){
- $data=[];
- foreach(['topic','seoTitle','description','focus','secondary','canonical','socialTitle','socialText','socialImage','entities','answer','schema','author'] as $key)$data[$key]=val($key);
+ $data=['modified'=>nowLocal()];
+ foreach(['topic','seoTitle','description','focus','secondary','canonical','socialTitle','socialText','socialImage','entities','answer','sources','schema','author'] as $key)$data[$key]=val($key);
  foreach(['canonical','socialImage'] as $key)if($data[$key]&&!validUrl($data[$key]))fail('Use um endereço HTTPS ou um caminho iniciado por barra.',422);
  if(!in_array($data['schema'],['','Article','BlogPosting','WebPage','NewsArticle'],true))fail();
+ foreach(explode("\n",$data['sources']) as $source)if(trim($source)&&!validUrl(trim($source)))fail('Use uma URL HTTPS por linha nas fontes.',422);
  $data['noindex']=isset($_POST['noindex']);
  $data['toc']=isset($_POST['toc']);
  foreach($_POST['question']??[] as $i=>$question){
@@ -36,6 +37,9 @@ function seoInput(){
  return $data;
 }
 function saveOptions(){
+ global $options;
+ $bing=val('bing');
+ if($bing&&!preg_match('/^[a-zA-Z0-9_-]+$/D',$bing))fail('Confira a verificação Bing.',422);
  $newsletter=val('newsletter');
  if($newsletter&&!validUrl($newsletter))fail('Confira o link da newsletter.',422);
  $ga=val('ga');$verify=val('verify');$routes=[];
@@ -50,7 +54,7 @@ function saveOptions(){
   if(isset($routes[$to])||!q("SELECT id FROM @posts WHERE slug=? AND status='publicado' AND kind!='banner'",$to)->fetchColumn())fail('Confira o destino publicado e evite cadeias de redirecionamento.',422);
  }
  q('START TRANSACTION');
- seoWrite('options',compact('ga','verify','routes','newsletter'));refreshSite();q('COMMIT');
+ seoWrite('options',array_merge($options,compact('ga','verify','routes','newsletter','bing')));refreshSite();q('COMMIT');
 }
 $options=seoRead('options');
 
@@ -62,3 +66,5 @@ function restoreMedia($html){
  global $mount;
  return str_replace('<img loading="lazy" src="cms-media:/uploads/', '<img loading="lazy" src="'.h($mount).'/uploads/', $html);
 }
+
+require_once ROOT.'/app/discovery.php';

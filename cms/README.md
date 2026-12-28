@@ -68,3 +68,21 @@ Administradores e editores podem cadastrar campanhas. A imagem principal também
 O início e o fim usam o fuso do CMS e são verificados em cada acesso, inclusive com cache de artigo. O sorteio é por espaço automático e evita repetir o último anúncio quando há alternativa. Só contam parágrafos de texto fora de tabelas, citações e listas. Se não houver a seção ou o parágrafo escolhido, o espaço não aparece. A posição manual fixa o anúncio selecionado.
 
 A contagem depende de JavaScript e registra uma impressão por ocorrência quando pelo menos metade da imagem entra na área visível ou há um clique. CTR representa cliques divididos por impressões. Não há identificação de usuários únicos nem filtragem de tráfego automatizado. O total é acumulado por cadastro, inclusive após edição. Para separar relatórios, crie outro cadastro.
+
+## Central de SEO
+
+O deploy inclui .htaccess e robots.php na raiz do subdomínio, além das pastas blog e cms. Acesse /robots.txt, /blog/sitemap.xml e /blog/images.xml. Os arquivos são dinâmicos e usam SITE_URL. O sitemap de imagens considera capas e uploads inseridos pelo editor. As datas refletem publicação e salvamentos posteriores, não acessos. Links de categorias antigas sem pesquisa recebem 301. As páginas de resultados internos permanecem noindex.
+
+Em SEO e Analytics, informe apenas o conteúdo das metatags de verificação Google e Bing para a propriedade de prefixo https://solucoes.publiai.com.br/blog/. Alternativamente use DNS. Confirme a propriedade nas plataformas e envie os dois sitemaps. A verificação não concede autorização de leitura de métricas.
+
+Em Central de SEO, ative IndexNow para que o cron existente notifique o serviço sobre mudanças em artigos e páginas. O primeiro ciclo envia as URLs públicas elegíveis. A chave pública de verificação é gerada no painel. Em caso de erro, a rotina tenta novamente após uma hora.
+
+Para ler dados no painel, habilite Search Console API no projeto Google, crie uma conta de serviço, conceda ao seu e-mail acesso à propriedade e coloque o JSON privado no servidor em cms/config/search-console.json, protegido pelo bloqueio de cms/.htaccess. Nunca envie ao Git ou ao chat. Para uma propriedade diferente, defina GSC_PROPERTY no .env com o identificador exato, por exemplo sc-domain:publiai.com.br. As consultas são manuais e somente leitura. A janela de 28 dias termina três dias antes da data atual.
+
+No editor, informe o nome público do autor, categoria, fontes verificadas e assuntos. A Central permite complementar perfis após publicar. Sem nome individual, a organização assume a autoria. A auditoria local confere destinos de artigos do blog, sem acessar URLs externas. O relatório de 404 cobre as rotas públicas de artigos, autores e categorias, com limite de 1 MB por mês.
+
+## Mudança de domínio
+
+Simule em Migração de domínio. Faça backup integral e pause edições e cron antes de copiar o site e banco para o destino. Preserve os arquivos privados, os uploads e o bloqueio de cms. Atualize SITE_URL no destino e repita a simulação com as duas URLs completas. Revise os registros. A aplicação só é liberada quando o novo endereço coincide com SITE_URL e a prévia permanece atual. Uma cópia JSON dos registros afetados é gravada em storage/backups antes das alterações. Para reversão integral, restaure o backup de banco e arquivos. O assistente trata links HTML, botões, canonicals, imagem social, fontes, newsletter e URLs de campanhas. Confira manualmente textos livres e URLs fora do prefixo antigo.
+
+Se o blog passar à raiz, configure a raiz pública para blog/, mantendo cms/ como pasta irmã privada. Mantenha o domínio antigo com SSL e aplique a regra gerada antes das regras antigas da raiz. Revise a abrangência antes da publicação, especialmente em domínios compartilhados. Reconfigure cron, verificações e sitemaps, confira redirecionamentos e mantenha a cópia anterior até concluir a transição.

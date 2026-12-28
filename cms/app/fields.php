@@ -18,3 +18,5 @@ foreach($s['faq']??[['','']] as [$question,$reply]){
  field('Pergunta','question[]','text',$question);field('Resposta','reply[]','text',$reply);
 }
 echo '</div><button type="button" id="more">Adicionar pergunta</button><p>Para remover um par, esvazie os dois campos.</p></details></section>';
+
+echo '<label>Fontes consultadas (uma URL HTTPS por linha)<textarea name="sources">'.h($s['sources']??'').'</textarea></label>';

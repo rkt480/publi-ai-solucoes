@@ -18,10 +18,10 @@ $first=!q('SELECT 1 FROM @users LIMIT 1')->fetchColumn();
 function val($k){return trim($_POST[$k]??'');}
 function go(){
  global $mount,$op;
- $dest=['campaign'=>'banners','toggle'=>'banners','ai-config'=>'ai','name'=>'settings','add'=>'users','seo'=>'seo','save'=>'posts'];
+ $dest=['person'=>'central','discovery'=>'central','report'=>'central','campaign'=>'banners','toggle'=>'banners','ai-config'=>'ai','name'=>'settings','add'=>'users','seo'=>'seo','save'=>'posts'];
  $url=$mount.'/admin';
  if(isset($dest[$op])){
-  $_SESSION['flash']=match($op){'save'=>'Conteúdo salvo.','add'=>'Usuário cadastrado.',default=>'Configurações salvas.'};
+  if($op!=='report')$_SESSION['flash']=match($op){'save'=>'Conteúdo salvo.','add'=>'Usuário cadastrado.',default=>'Configurações salvas.'};
   $url.='?page='.$dest[$op];
  }
  header('Location: '.$url,true,303);exit;
@@ -74,6 +74,17 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  q("INSERT INTO @users(id,email,password,role) VALUES(1,?,?,'Administrador')",$email,passwordNew());audit('Instalação');go();
  }
  if(!$user)fail();
+ if($admin&&in_array($op,['person','discovery'],true)){
+  require ROOT.'/app/central.php';centralSave();
+ }
+ if($admin&&$op==='report'){
+  require ROOT.'/app/search-api.php';
+  $_SESSION['report']=googleReport(val('slug'));go();
+ }
+ if($admin&&in_array($op,['simulate','migrate'],true)&&($_GET['page']??'')==='migration'){
+  // Render the administrator's preview below after CSRF validation.
+ }else{
+
  if($admin&&$op==='ai-config')aiConfigure();
  if($write&&$op==='ai-cover')aiGenerate(true);
  if($write&&$op==='ai-generate')aiGenerate();
@@ -96,6 +107,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  require ROOT.'/app/save.php';
  }else fail();
  audit($op);go();
+ }
 }
 echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=2"><script defer src="'.h($mount).'/assets/panel.js?v=2"></script>';
 if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=5"></script>';
@@ -112,6 +124,8 @@ if(!$user){
  exit;
 }
 require ROOT.'/app/sidebar.php';
+if($admin&&$page==='central'){require ROOT.'/app/central.php';centralPanel();}
+if($admin&&$page==='migration'){require ROOT.'/app/migration.php';migrationPanel();}
 if($publish&&$page==='banners')require ROOT.'/app/banner-panel.php';
 if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  $id=(int)($_GET['edit']??0);
@@ -164,6 +178,7 @@ if($page==='account'){
 if($admin&&$page==='ai')aiPreferences();
 if($admin&&$page==='seo'){
  form('seo');
+ field('Bing Webmaster Tools · token da meta tag','bing','text',$options['bing']??'');
  field('Link de inscrição na newsletter (opcional)','newsletter','text',$options['newsletter']??'');
  field('Google Search Console · token da meta tag','verify','text',$options['verify']??'');
  field('Google Analytics 4 · ID G-…','ga','text',$options['ga']??'');

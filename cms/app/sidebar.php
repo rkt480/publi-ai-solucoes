@@ -8,6 +8,8 @@ $groups=['Publicação'=>['posts'=>['file-text','Conteúdos'],'schedule'=>['cale
 if($write)$groups['Publicação']['write']=['square-pen','Criar conteúdo'];
 if($publish)$groups['Publicação']['banners']=['image','Banners'];
 if($admin){
+ $groups['Desempenho']['central']=['chart-column','Central de SEO'];
+ $groups['Administração']['migration']=['globe','Migração de domínio'];
  $groups['Desempenho']['seo']=['search','SEO e Analytics'];
  $groups['Administração']=['ai'=>['sparkles','OpenAI'],'users'=>['users','Usuários'],'history'=>['history','Atividade'],'settings'=>['settings','Ajustes']]+$groups['Administração'];
 }

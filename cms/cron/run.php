@@ -14,3 +14,7 @@ foreach(q('SELECT * FROM @jobs ORDER BY id LIMIT 10') as $job){
  q('UPDATE @users SET token=?,expires=NOW()+INTERVAL 30 MINUTE WHERE email=?',hash('sha256',$token),$job['email']);
  if(mail($job['email'],'Redefinir senha',"Link valido por 30 minutos: $base/admin?reset=$token"))q('DELETE FROM @jobs WHERE id=?',$job['id']);
 }
+
+require ROOT.'/app/seo.php';
+require ROOT.'/app/search-api.php';
+notifyIndex();

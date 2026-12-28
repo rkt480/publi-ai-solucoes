@@ -7,3 +7,4 @@ public_html/uploads/*/
 storage/*/*
 !storage/*/.gitkeep
 storage/.openai.key
+config/search-console.json\n

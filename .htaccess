@@ -1,5 +1,6 @@
 DirectoryIndex index.html index.php
 
 RewriteEngine On
+RewriteRule ^robots\.txt$ robots.php [L]
 
 RewriteRule ^$ landing-page/ [R=302,L]

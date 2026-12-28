@@ -29,14 +29,18 @@ function portalCards($heading,$rows){
  foreach($rows as $p)portalCard($p);
  echo '</div></section>';
 }
-$topics=[];
+$topics=[];$authors=[];$excluded=[];
 if(seoInstalled()){
  foreach(q("SELECT slot,payload FROM @seo WHERE slot LIKE 'post:%'") as $entry){
+  $data=json_decode($entry['payload'],true);
+  if(!empty($data['noindex']))$excluded[substr($entry['slot'],5)]=true;
+  $authors[substr($entry['slot'],5)]=json_decode($entry['payload'],true)['author']??'';
   $topics[substr($entry['slot'],5)]=json_decode($entry['payload'],true)['topic']??'';
  }
 }
 $posts=[];$pages=[];
 foreach(q(str_replace('p.id,','p.id,p.views,',$list)) as $row){
+ if(isset($options['routes'][$row['slug']])||isset($excluded[$row['id']]))continue;
  $row['topic']=$topics[$row['id']]??'';
  if($row['kind']==='pagina')$pages[]=$row;else $posts[]=$row;
 }
@@ -48,14 +52,15 @@ $news=$options['newsletter']??'';
 echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($seoTitle).'</title><link rel="stylesheet" href="'.$home.'assets/portal.css"><script defer src="'.$home.'assets/portal.js"></script>'.$meta.'</head><body><header><div class="wrap bar"><a class="brand" href="'.$home.'"><img src="'.$home.'assets/publi.png" alt="'.h($name).'"></a><nav><a href="'.$home.'" '.(!$item&&!$filtered?'class="active"':'').'>Início</a>';
 foreach(TOPICS as $key=>$label){
  if(!in_array($key,array_column($posts,'topic'),true))continue;
- echo '<a href="'.$home.'?categoria='.$key.'" '.(($topic?:($topics[$item['id']??0]??''))===$key?'class="active"':'').'>'.$label.'</a>';
+ echo '<a href="'.$home.'categoria/'.$key.'" '.(($topic?:($topics[$item['id']??0]??''))===$key?'class="active"':'').'>'.$label.'</a>';
 }
 echo '</nav><div class="actions"><a href="'.$home.'?busca=" aria-label="Buscar"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7.5"/><path d="M16 16L22 22"/></svg></a>';
 if($news)echo '<a class="btn" href="#newsletter">Newsletter ↗</a>';
 echo '</div></div></header><main class="wrap">';
 if($item){
  $item['topic']=$topics[$item['id']]??'';
- echo '<article class="reader"><div class="crumb"><a href="'.$home.'">Início</a> / '.h($title).'</div>'.portalTag($item).'<h1>'.h($title).'</h1><p class="sub">'.h($item['summary']).'</p><div class="between"><b>'.h(($s['author']??'')?:$name).'</b>'.portalDate($item).'</div>';
+ echo '<article class="reader"><div class="crumb"><a href="'.$home.'">Início</a> / '.h($title).'</div>'.portalTag($item).'<h1>'.h($title).'</h1><p class="sub">'.h($item['summary']).'</p><div class="between"><b>'.(empty($s['author'])?h($name):'<a href="'.$home.'autor/'.personSlug($s['author']).'">'.h($s['author']).'</a>').'</b>'.portalDate($item).'</div>';
+ if(!empty($s['modified'])&&strtotime($s['modified'])>strtotime($item['starts']))echo '<p class="meta">Atualizado em '.date('d/m/Y',strtotime($s['modified'])).'</p>';
  if($showCampaigns||$item['path'])portalCover($item,true);
  echo '<div class="readgrid'.($popular&&$showCampaigns?'':' solo').'"><div class="copy">';
  if($showCampaigns)echo '<!--ad:before-->';
@@ -69,14 +74,24 @@ if($item){
   echo '</aside>';
  }
  echo '</div></article>';
- portalCards('Continue lendo',array_slice(array_filter($posts,fn($p)=>$p['id']!=$item['id']),0,3));
+ $related=array_filter($posts,fn($p)=>$p['id']!=$item['id']);
+ if($item['topic'])usort($related,fn($a,$b)=>($b['topic']===$item['topic'])<=>($a['topic']===$item['topic']));
+ portalCards('Continue lendo',array_slice($related,0,3));
 }elseif($filtered){
+ if(!empty($archive['author'])){
+  $person=authorInfo($archive['author']);
+  echo '<section class="section"><h1>'.h($person['name']).'</h1>';
+  if(isset($person['image']))echo '<img width="140" alt="'.h($person['name']).'" src="'.h($person['image']).'">';
+  echo '<p>'.h($archive['description']).'</p></section>';
+  portalCards('Publicações',array_filter(array_merge($posts,$pages),fn($r)=>($authors[$r['id']]??'')===$person['name']));
+ }else{
  echo '<section class="section"><h1>'.h(TOPICS[$topic]??'Buscar no portal').'</h1><form action="'.$home.'">';
  if($topic)echo '<input type="hidden" name="categoria" value="'.h($topic).'">';
  echo '<input class="search" name="busca" type="search" aria-label="Buscar" placeholder="Digite um tema" value="'.h($term).'"><button class="btn">Buscar</button></form></section>';
  $found=array_filter(array_merge($posts,$pages),fn($p)=>(!$topic||$p['topic']===$topic)&&(!$term||preg_match('~'.preg_quote($term,'~').'~iu',$p['title'].' '.$p['summary'].' '.strip_tags($p['body']))));
  if(!$found)echo '<p class="empty">Nenhum conteúdo encontrado. <a href="'.$home.'">Voltar ao início</a></p>';
  portalCards('Resultados',$found);
+ }
 }else{
  if($posts){
   $lead=$posts[0];

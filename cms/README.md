@@ -48,3 +48,13 @@ Em Criar conteúdo, o título do artigo gera o H1. Use H2 para seções e H3 par
 Em SEO, Analytics e redirecionamentos, cole somente o valor content da meta de verificação da propriedade de prefixo de URL do Search Console e confirme a verificação no Google. Envie o sitemap em https://solucoes.publiai.com.br/blog/sitemap.xml. O robots.txt na raiz do subdomínio é administrado separadamente. O campo GA4 recebe o ID G-… e ativa a opção de medição mediante aceite nas páginas públicas. Limpar os campos desativa as integrações. Não há importação de relatórios do Google.
 
 Para redirecionar /blog/p/antigo para /blog/p/novo, publique novo, retire antigo da listagem e insira uma linha com antigo novo. Remova a linha para desativar a regra. Revise destinos antes de salvar, pois navegadores podem guardar respostas 301. Na migração de domínio, revise URLs personalizadas, links editoriais, propriedades do Google e o caminho do blog.
+
+## Assistente de conteúdo
+
+No painel administrativo, abra OpenAI e salve uma chave de projeto. O modelo inicial é gpt-4.1-mini. Use um modelo compatível com Responses e JSON Schema estrito. Para atualizar apenas as instruções editoriais, deixe o campo da chave vazio. O painel informa se há chave salva. A validação pela API acontece na primeira geração.
+
+A integração usa cURL, Sodium e HTTPS. A credencial fica cifrada em cms_seo, registro openai. Preserve o arquivo privado .openai.key no diretório STORAGE_PATH (por padrão cms/storage) entre deploys e mantenha backup protegido separado do banco. Em migrações, restaure ambos ou cadastre outra chave. Remover no painel apaga a credencial do CMS. Para revogá-la, use a conta da OpenAI.
+
+O uso da API é opcional e pode gerar cobrança na conta vinculada. Só administradores têm acesso inicialmente. Ao habilitar a equipe, editores e redatores podem gerar conteúdo. Há um limite local de 20 pedidos por usuário por hora. As instruções gerais da marca são visíveis para os autores. Não coloque credenciais nelas.
+
+Em Criar conteúdo, descreva o tema para gerar artigo e SEO ou cole o artigo no editor e clique em Preencher SEO. A segunda opção envia também o título e texto do editor. A requisição usa store=false. Para trabalhar sem a API use o prompt copiável, cole o JSON de volta e revise. Aplicar não grava nem publica. O modo SEO preserva o corpo. O endereço de artigos existentes permanece igual. Confira fatos, autoria, canonical, links, imagens, texto alternativo e destino do botão antes de publicar. Ao editar conteúdo já publicado, Salvar mantém o estado escolhido.

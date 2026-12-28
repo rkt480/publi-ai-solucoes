@@ -1,4 +1,5 @@
 <?php
+require ROOT.'/app/ai.php';
 header('Cache-Control: private, no-store');
 ini_set('session.use_strict_mode','1');
 session_name('PUBLI_CMS');
@@ -63,6 +64,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  q("INSERT INTO @users(id,email,password,role) VALUES(1,?,?,'Administrador')",$email,passwordNew());audit('Instalação');go();
  }
  if(!$user)fail();
+ if($admin&&$op==='ai-config')aiConfigure();
+ if($write&&$op==='ai-generate')aiGenerate();
  if($admin&&$op==='seo'){saveOptions();audit('Configuração SEO');go();}
  if($write&&$op==='inline'){
   require ROOT.'/app/upload.php';
@@ -82,7 +85,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }else fail();
  audit($op);go();
 }
-headPage('Painel','<script defer src="'.h($mount).'/assets/editor.js?v=2"></script>');
+headPage('Painel','<script defer src="'.h($mount).'/assets/editor.js?v=3"></script>');
 if(!$user){
  echo '<article><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
  if(isset($_GET['reset'])){
@@ -101,7 +104,7 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  $p=$id?q('SELECT * FROM @posts WHERE id=?',$id)->fetch():[];
  if($id&&(!$p||(!$publish&&($p['author']!=$uid||$p['status']!=='rascunho'))))fail();
  echo '<h1>'.($id?'Editar':'Novo conteúdo').'</h1>';form('save');
- field('','id','hidden',$id);
+ field('','id','hidden',$id);aiPanel();
  foreach(['kind'=>($publish?['artigo','pagina','banner']:['artigo']),'status'=>($publish?['rascunho','publicado','agendado','encerrado']:['rascunho'])] as $k=>$opts){
  echo '<select name="'.$k.'">';
  foreach($opts as $o)echo '<option '.(($p[$k]??'')===$o?'selected':'').'>'.$o.'</option>';
@@ -121,6 +124,7 @@ foreach(q('SELECT id,title,status,author,views FROM @posts ORDER BY id DESC') as
 }
 echo '<details><summary>Alterar senha</summary>';form('password');field('Senha atual','old','password');field('Nova senha','password','password');submitForm('Alterar');echo '</details>';
 if($admin){
+ aiPreferences();
  echo '<details><summary>SEO, Analytics e redirecionamentos</summary>';
  form('seo');
  field('Google Search Console · token da meta tag','verify','text',$options['verify']??'');

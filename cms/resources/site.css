@@ -44,3 +44,12 @@ article a:not(.btn),.tiptap a{text-decoration:underline}
 .tiptap a[title=CTA]{background:#143d31;color:white;padding:5px}
 @media(max-width:740px){.columns{display:block}.tools{position:static}h1{font-size:42px}}
 textarea[hidden]{display:none}
+
+.assistant{border-block:1px solid #9cad9f;padding:18px 0;margin:20px 0 32px}
+.assistant>summary{font:32px Georgia;letter-spacing:-.04em}
+.assistant label{display:block;margin-top:18px}
+.assistant textarea{min-height:110px}
+.assistant p{max-width:72ch;font-size:16px}
+.assistant button:disabled{opacity:.55;cursor:wait}
+#notice{font-weight:600}
+#proposal pre{background:white;padding:22px;max-height:52vh;overflow:auto;font:17px/1.6 system-ui}

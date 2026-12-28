@@ -11,7 +11,17 @@ function cleanNode($n){
  $s='';
  foreach($n->childNodes as $child)$s.=cleanNode($child);
  $t=$n->nodeName;
- return $t==='br'?'<br>':(in_array($t,['p','h2','h3','strong','em','ul','ol','li','blockquote','code','pre','s'])?"<$t>$s</$t>":$s);
+ if($t==='a'&&validUrl($href=$n->getAttribute('href'))){
+  $cta=$n->getAttribute('title')==='CTA'?' class="btn" title="CTA"':'';
+  return '<a href="'.h($href).'"'.$cta.'>'.$s.'</a>';
+ }
+ if($t==='img'){
+  $src=$n->getAttribute('src');$alt=trim($n->getAttribute('alt'));
+  if(!$alt||!preg_match('~^'.preg_quote($GLOBALS['mount'],'~').'/uploads/[0-9]{4}/[0-9]{2}/[a-f0-9]{32}\.(jpg|webp)$~D',$src))fail('Insira imagens pelo botão Imagem e informe a descrição.',422);
+  $src='cms-media:'.substr($src,strlen($GLOBALS['mount']));
+  return '<img loading="lazy" src="'.h($src).'" alt="'.h($alt).'">';
+ }
+ return $t==='br'?'<br>':(in_array($t,['p','h2','h3','strong','em','ul','ol','li','blockquote','code','pre','s','table','thead','tbody','tr','td','th'])?"<$t>$s</$t>":$s);
 }
 $d=new DOMDocument();
 $d->loadHTML('<meta charset="utf-8"><body>'.val('body'),LIBXML_NONET|LIBXML_NOERROR|LIBXML_NOWARNING);
@@ -23,27 +33,11 @@ q('START TRANSACTION');
 $p=$id?q('SELECT * FROM @posts WHERE id=? FOR UPDATE',$id)->fetch():[];
 if($id&&(!$p||(!$publish&&($p['author']!=$uid||$p['status']!='rascunho'))))fail();
 $media=$p['media']??null;
-$f=$_FILES['image']??null;
-if($f&&$f['error']!==UPLOAD_ERR_NO_FILE){
- if($f['error']||$f['size']>$c['UPLOAD_MAX_SIZE']||!val('alt'))fail('Confira o tamanho e descreva a imagem.',422);
- $file=$f['tmp_name'];$mime=mime_content_type($file);
- $types=['jpg'=>'image/jpeg','jpeg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp'];
- $dim=getimagesize($file);
- if(!$dim||$dim[1]>4*$dim[0]||$dim[0]*$dim[1]>12000000||($types[strtolower(pathinfo($f['name'],PATHINFO_EXTENSION))]??null)!==$mime||$dim['mime']!==$mime)fail('Imagem inválida.',422);
- $img=imagecreatefromstring(file_get_contents($file));
- $dir='/uploads/'.date('Y/m');$root=ROOT.'/../blog';
- if(!is_dir($root.$dir))mkdir($root.$dir,0755,true);
- $stem=$dir.'/'.bin2hex(random_bytes(16));
- $web=function_exists('imagewebp');
- foreach(['-sm'=>640,''=>1600] as $suffix=>$width){
- $out=imagescale($img,$width);
- $path=$stem.$suffix.($web?'.webp':'.jpg');
- if(!($web?imagewebp($out,$root.$path,82):imagejpeg($out,$root.$path,84)))fail('Falha ao gravar imagem.');
- unset($out);
- }
- q('INSERT INTO @media(path,alt) VALUES(?,?)',$path,val('alt'));
- $media=q('SELECT LAST_INSERT_ID()')->fetchColumn();
-}
+require ROOT.'/app/upload.php';
+[$newMedia]=uploadImage();
+$media=$newMedia??$media;
 $args=[$media,$kind,val('title'),val('slug'),val('summary'),$body,val('cta'),$url,$status,$start,$end,$id?:$uid];
 q(($id?'UPDATE @posts':'INSERT INTO @posts').' SET media=?,kind=?,title=?,slug=?,summary=?,body=?,cta=?,url=?,status=?,starts=?,ends=?'.($id?' WHERE id=?':',author=?'),...$args);
+$postId=$id?:q('SELECT LAST_INSERT_ID()')->fetchColumn();
+if(isset($_POST['seoTitle']))seoWrite('post:'.$postId,seoInput());
 refreshSite();q('COMMIT');

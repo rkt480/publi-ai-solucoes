@@ -25,3 +25,22 @@ blockquote{padding-left:20px;border-left:4px solid}
 ul,ol{list-style:revert;padding-left:2em}
 pre{white-space:pre-wrap}
 main{overflow-wrap:anywhere}
+.seo{border-top:3px solid #143d31;padding:24px 0}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:5%}
+.columns>div{min-width:0}
+#preview{background:white;border-radius:10px;margin:10px 0;padding:20px;font:16px/1.45 Arial;color:#444}
+#preview div{color:#1a0dab;font-size:21px}
+#preview p{margin:5px 0}
+#score{font:600 36px system-ui;letter-spacing:-.04em}
+#tips,output,#metrics{font-size:15px}
+.check{display:block;margin:12px 0}
+.check input{display:inline;width:auto;margin:0}
+.tools button{padding:7px 13px;font-size:14px}
+.tools{position:sticky;top:0;background:#f8f6ee;z-index:2;padding:8px 0}
+table{width:100%;table-layout:fixed}
+td,th{border:1px solid #91a59e;padding:8px;vertical-align:top}
+th{background:#e3ebdf}
+article a:not(.btn),.tiptap a{text-decoration:underline}
+.tiptap a[title=CTA]{background:#143d31;color:white;padding:5px}
+@media(max-width:740px){.columns{display:block}.tools{position:static}h1{font-size:42px}}
+textarea[hidden]{display:none}

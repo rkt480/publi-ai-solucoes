@@ -1,32 +1,42 @@
 <?php
 if($_SERVER['REQUEST_METHOD']!=='GET'&&$_SERVER['REQUEST_METHOD']!=='HEAD')fail('Método inválido',405);
 if($path==='/robots.txt'){
- header('Content-Type: text/plain');exit("User-agent: *\nDisallow: /admin\nSitemap: $base/sitemap.xml");
+ header('Content-Type: text/plain');exit("User-agent: *\nDisallow: $mount/admin\nSitemap: $base/sitemap.xml");
 }
 $select="SELECT p.id,kind,title,slug,summary,body,cta,url,starts,path,alt FROM @posts p LEFT JOIN @media m ON p.media=m.id WHERE status='publicado'";
 $list=$select." AND kind!='banner' ORDER BY starts DESC";
 if($path==='/sitemap.xml'){
  header('Content-Type: application/xml');
  echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>'.h($base).'/</loc></url>';
- foreach(q($list) as $a)echo '<url><loc>'.h($base.'/p/'.$a['slug']).'</loc></url>';
+ $mapQuery="SELECT p.slug,s.payload FROM @posts p LEFT JOIN @seo s ON s.slot=CONCAT('post:',p.id) WHERE status='publicado' AND kind!='banner'";
+ if(!seoInstalled())$mapQuery="SELECT slug,NULL AS payload FROM @posts WHERE status='publicado' AND kind!='banner'";
+ foreach(q($mapQuery) as $a){
+ $data=json_decode($a['payload']??'{}',true);
+ if(!empty($data['noindex'])||isset($options['routes'][$a['slug']])||(!empty($data['canonical'])&&absoluteUrl($data['canonical'])!==$base.'/p/'.$a['slug']))continue;
+ echo '<url><loc>'.h($base.'/p/'.$a['slug']).'</loc></url>';
+ }
  exit('</urlset>');
 }
 $api=str_starts_with($path,'/api/');
 $route=$api?substr($path,4):$path;
 $item=null;
 if(preg_match('~^/p/([a-z0-9-]+)$~D',$route,$match)){
+ if(!$api&&isset($options['routes'][$match[1]])){
+  $query=$_SERVER['QUERY_STRING']??'';
+  header('Location: '.$base.'/p/'.$options['routes'][$match[1]].($query?'?'.$query:''),true,301);exit;
+ }
  $item=q($select." AND kind!='banner' AND slug=?",$match[1])->fetch()?:fail('Conteúdo indisponível',404);
  if(!$api&&$_SERVER['REQUEST_METHOD']==='GET')q('UPDATE @posts SET views=views+1 WHERE id=?',$item['id']);
 }elseif($route!==($api?'/p':'/'))fail('Página inexistente',404);
-if($api){header('Content-Type: application/json');exit(json_encode($item?:q($list)->fetchAll()));}
-$file=$store.'/cache/'.hash('sha256',serialize([$settings,$name,$base,$path])).'.html';
+if($item)$item['body']=restoreMedia($item['body']);
+if($api){header('X-Robots-Tag: noindex');header('Content-Type: application/json');if($item)exit(json_encode($item));
+ $all=q($list)->fetchAll();
+ foreach($all as &$row)$row['body']=restoreMedia($row['body']);
+ exit(json_encode($all));}
+$file=$store.'/cache/'.hash('sha256',serialize([2,$settings,$name,$base,$path])).'.html';
 if(is_file($file)&&filemtime($file)>time()-600){readfile($file);exit;}
 ob_start();
-$title=$item['title']??'Publicações';
-$desc=$item['summary']??"Publicações de $name";
-$link=$base.$path;
-$schema=['@context'=>'https://schema.org','@type'=>$item?($item['kind']==='artigo'?'Article':'WebPage'):'CollectionPage','headline'=>$title,'description'=>$desc,'url'=>$link];
-headPage($title,'<meta name="description" content="'.h($desc).'"><link rel="canonical" href="'.h($link).'"><meta property="og:title" content="'.h($title).'"><meta property="og:url" content="'.h($link).'"><meta property="og:description" content="'.h($desc).'">'.(empty($item['path'])?'':'<meta property="og:image" content="'.h($base.$item['path']).'">').'<script type="application/ld+json">'.json_encode($schema,JSON_HEX_TAG).'</script>');
+require ROOT.'/app/meta.php';
 function picture($p){
  if($p['path']){
  $src=h($GLOBALS["mount"].$p['path']);$small=str_replace('.','-sm.',$src);
@@ -35,8 +45,8 @@ function picture($p){
 }
 function actionLink($p){if($p['url'])echo '<a class="btn" href="'.h($p['url']).'">'.h($p['cta']?:'Saiba mais').' ↗</a>';}
 if($item){
- echo '<article><nav><a href="'.h($mount).'/">Início</a> / '.h($title).'</nav><h1>'.h($title).'</h1><p>'.h($desc).'</p>';
- picture($item);echo $item['body'];actionLink($item);echo '</article>';
+ echo '<article><nav><a href="'.h($mount).'/">Início</a> / '.h($title).'</nav><h1>'.h($title).'</h1><p>'.h($item['summary']).'</p>';
+ picture($item);articleContent($item['body'],$s);actionLink($item);echo '</article>';
 }else{
  foreach(q($select." AND kind='banner'") as $p){
  echo '<aside>';picture($p);echo '<h2>'.h($p['title']).'</h2>'.$p['body'];actionLink($p);echo '</aside>';

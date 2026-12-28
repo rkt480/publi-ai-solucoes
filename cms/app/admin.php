@@ -30,6 +30,11 @@ function field($label,$k,$type='text',$value=''){
 }
 function submitForm($text){echo '<button>'.h($text).'</button></form>';}
 $roles=['Administrador','Editor','Redator','Analista'];
+if($user&&!seoInstalled()){
+ if(!$admin)fail('Peça a um administrador para abrir o painel e ativar o módulo SEO.',503);
+ try{q(str_replace('cms_seo','@seo',file_get_contents(ROOT.'/database/migrations/002.sql')));}
+ catch(PDOException $e){fail('Importe cms/database/migrations/002.sql no phpMyAdmin com o prefixo da instalação.',503);}
+}
 if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!hash_equals($csrf,val('csrf')))fail('Sessão expirada. Reabra o painel.');
  $op=val('op');$email=strtolower(val('email'));
@@ -58,6 +63,13 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  q("INSERT INTO @users(id,email,password,role) VALUES(1,?,?,'Administrador')",$email,passwordNew());audit('Instalação');go();
  }
  if(!$user)fail();
+ if($admin&&$op==='seo'){saveOptions();audit('Configuração SEO');go();}
+ if($write&&$op==='inline'){
+  require ROOT.'/app/upload.php';
+  [$mid,$src]=uploadImage();
+  if(!$mid)fail('Selecione uma imagem.',422);
+  audit('Imagem no editor');header('Content-Type: application/json');exit(json_encode(['src'=>$mount.$src]));
+ }
  if($op==='logout'){audit('Saída');session_destroy();go();}
  if($op==='password'&&password_verify($_POST['old'],$user['password'])){
  q('UPDATE @users SET password=?,version=version+1,token=NULL WHERE id=?',passwordNew(),$uid);
@@ -70,7 +82,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }else fail();
  audit($op);go();
 }
-headPage('Painel','<script defer src="'.h($mount).'/assets/editor.js"></script>');
+headPage('Painel','<script defer src="'.h($mount).'/assets/editor.js?v=2"></script>');
 if(!$user){
  echo '<article><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
  if(isset($_GET['reset'])){
@@ -97,7 +109,7 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  }
  foreach(['title'=>'Título','slug'=>'Endereço curto (letras minúsculas, números e hífens)','summary'=>'Resumo para busca','cta'=>'Texto do botão','url'=>'Destino do botão (/caminho ou https)','starts'=>'Início','ends'=>'Fim'] as $k=>$label)field($label,$k,in_array($k,['starts','ends'])?'datetime-local':'text',$p[$k]??'');
  field('Imagem','image','file');field('Descrição da nova imagem','alt');
- echo '<textarea name="body">'.h($p['body']??'').'</textarea>';submitForm('Salvar');exit;
+ echo '<textarea name="body">'.h(restoreMedia($p['body']??'')).'</textarea>';require ROOT.'/app/fields.php';submitForm('Salvar');exit;
 }
 echo '<h1>Conteúdo</h1>';
 if($write)echo '<a class="btn" href="?new">+ Criar conteúdo</a>';
@@ -109,6 +121,14 @@ foreach(q('SELECT id,title,status,author,views FROM @posts ORDER BY id DESC') as
 }
 echo '<details><summary>Alterar senha</summary>';form('password');field('Senha atual','old','password');field('Nova senha','password','password');submitForm('Alterar');echo '</details>';
 if($admin){
+ echo '<details><summary>SEO, Analytics e redirecionamentos</summary>';
+ form('seo');
+ field('Google Search Console · token da meta tag','verify','text',$options['verify']??'');
+ field('Google Analytics 4 · ID G-…','ga','text',$options['ga']??'');
+ echo '<label>Redirecionamentos 301 de artigos · um par por linha<textarea name="routes" placeholder="slug-antigo slug-novo">';
+ foreach($options['routes']??[] as $from=>$to)echo h("$from $to")."\n";
+ echo '</textarea></label>';
+ submitForm('Salvar configurações SEO');echo '</details>';
  form('name');field('Nome do site','name','text',$name);submitForm('Atualizar');
  echo '<details><summary>Adicionar usuário</summary>';form('add');field('E-mail','email','email');field('Senha inicial','password','password');echo '<select name="role"><option>'.implode('</option><option>',$roles).'</option></select>';submitForm('Cadastrar');echo '</details><h2>Atividade recente</h2>';
  foreach(q('SELECT created,email,action FROM @events LEFT JOIN @users ON actor=@users.id ORDER BY created DESC LIMIT 30') as $e)echo '<p>'.h(implode(' · ',$e)).'</p>';

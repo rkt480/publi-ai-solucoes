@@ -1,0 +1,61 @@
+<?php
+function seoRead($key){
+ try{
+  $raw=q('SELECT payload FROM @seo WHERE slot=?',$key)->fetchColumn();
+  return $raw?json_decode($raw,true,512,JSON_THROW_ON_ERROR):[];
+ }catch(PDOException $e){
+  if($e->getCode()!=='42S02')throw $e;
+  return [];
+ }
+}
+function seoWrite($key,$data){
+ q('INSERT INTO @seo(slot,payload) VALUES(?,?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)',$key,json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+}
+function validUrl($url){
+ if(preg_match('/[\x00-\x20\\\\]/',$url))return false;
+ return preg_match('~^/(?!/)~',$url)||(str_starts_with($url,'https://')&&filter_var($url,FILTER_VALIDATE_URL));
+}
+function absoluteUrl($url){
+ global $base,$mount;
+ return str_starts_with($url,'/')?substr($base,0,strlen($base)-strlen($mount)).$url:$url;
+}
+function seoInput(){
+ $data=[];
+ foreach(['seoTitle','description','focus','secondary','canonical','socialTitle','socialText','socialImage','entities','answer','schema','author'] as $key)$data[$key]=val($key);
+ foreach(['canonical','socialImage'] as $key)if($data[$key]&&!validUrl($data[$key]))fail('Use um endereço HTTPS ou um caminho iniciado por barra.',422);
+ if(!in_array($data['schema'],['','Article','BlogPosting','WebPage','NewsArticle'],true))fail();
+ $data['noindex']=isset($_POST['noindex']);
+ $data['toc']=isset($_POST['toc']);
+ foreach($_POST['question']??[] as $i=>$question){
+  $answer=trim($_POST['reply'][$i]??'');
+  if(trim($question)===''&&$answer==='')continue;
+  if(trim($question)===''||$answer==='')fail('Complete a pergunta e a resposta.',422);
+  $data['faq'][]=[trim($question),$answer];
+ }
+ return $data;
+}
+function saveOptions(){
+ $ga=val('ga');$verify=val('verify');$routes=[];
+ if($ga&&!preg_match('/^G-[A-Z0-9]+$/D',$ga))fail('Confira o ID do GA4.',422);
+ if($verify&&!preg_match('/^[\w-]+$/D',$verify))fail('Informe apenas o token do Search Console.',422);
+ foreach(explode("\n",val('routes')) as $line){
+  if(!trim($line))continue;
+  if(!preg_match('/^([a-z0-9-]+)\s+([a-z0-9-]+)$/D',trim($line),$m))fail('Use dois slugs por linha.',422);
+  $routes[$m[1]]=$m[2];
+ }
+ foreach($routes as $from=>$to){
+  if(isset($routes[$to])||!q("SELECT id FROM @posts WHERE slug=? AND status='publicado' AND kind!='banner'",$to)->fetchColumn())fail('Confira o destino publicado e evite cadeias de redirecionamento.',422);
+ }
+ q('START TRANSACTION');
+ seoWrite('options',compact('ga','verify','routes'));refreshSite();q('COMMIT');
+}
+$options=seoRead('options');
+
+function seoInstalled(){
+ global $c;
+ return (bool)q('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?',$c['DB_PREFIX'].'seo')->fetchColumn();
+}
+function restoreMedia($html){
+ global $mount;
+ return str_replace('<img loading="lazy" src="cms-media:/uploads/', '<img loading="lazy" src="'.h($mount).'/uploads/', $html);
+}

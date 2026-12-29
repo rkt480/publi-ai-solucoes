@@ -2,9 +2,10 @@
 function radarProfile(){
  return seoRead('dfs-profile')+['sector'=>'Inteligência artificial e automação comercial','audience'=>'Pequenas empresas, empresários, gestores comerciais','services'=>'CRM, automação de WhatsApp, agentes de IA, captação de clientes, marketing digital','goal'=>'leads','exclude'=>''];
 }
-function radarReturn($message,$report=''){
+function radarReturn($message,$report='',$error=true,$verify=false){
  global $mount;
- $_SESSION['flash']=$message;
+ if($error)$_SESSION['dfsAlert']=[$message,$verify];
+ else $_SESSION['flash']=$message;
  $page=val('op')==='dfs-profile'?'dataforseo':'keywords';
  header('Location: '.$mount.'/admin?page='.$page.($report?'&run='.$report:''),true,303);exit;
 }
@@ -18,7 +19,7 @@ function radarPost(){
    try{$cfg['auth']=aiSeal(val('loginDfs').':'.val('passwordDfs'),aiSecret(true));}
    catch(AiConfigIssue $e){radarReturn($e->getMessage());}
   }
-  seoWrite('dfs-profile',$cfg);audit('Perfil de pesquisa atualizado');radarReturn('Configurações salvas. Nenhuma pesquisa foi cobrada.');
+  seoWrite('dfs-profile',$cfg);audit('Perfil de pesquisa atualizado');radarReturn('Configurações salvas. Nenhuma pesquisa foi cobrada.','',false);
  }
  if(!isset($_SESSION['dfsNonce'])||!hash_equals($_SESSION['dfsNonce'],val('nonce')))radarReturn('Pedido já enviado ou expirado. Abra o histórico antes de repetir.');
  unset($_SESSION['dfsNonce']);
@@ -33,7 +34,7 @@ function radarPost(){
   curl_setopt_array($ch,[CURLOPT_USERPWD=>$auth,CURLOPT_HTTPAUTH=>CURLAUTH_BASIC,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode([['keyword'=>$seed,'language_code'=>'pt','location_code'=>2076,'limit'=>$limit,'include_seed_keyword'=>true,'include_serp_info'=>true,'order_by'=>['keyword_info.search_volume,desc']]],JSON_THROW_ON_ERROR),CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>40,CURLOPT_CONNECTTIMEOUT=>8]);
   $handles[]=$ch;
  }
- $items=[];$cost=0;$failed=[];$known=true;
+ $items=[];$cost=0;$failed=[];$blocked=0;$known=true;
  if(count($handles)>1){
   $multi=curl_multi_init();
   foreach($handles as $ch)curl_multi_add_handle($multi,$ch);
@@ -52,6 +53,7 @@ function radarPost(){
   $charge=$task['cost']??$reply['cost']??null;
   if(is_numeric($charge))$cost+=$charge;else $known=false;
   if($http!==200||!in_array($code,[20000,40102])||!isset($task['status_code'])){
+   if((int)$code===40104)$blocked++;
    $failed[]=$seed." (HTTP $http, API $code)";continue;
   }
   foreach($task['result']??[] as $result){
@@ -69,10 +71,13 @@ function radarPost(){
    }
   }
  }
+ if($blocked===count($seeds))radarReturn('O DataForSEO bloqueou a pesquisa até você confirmar o e-mail ou telefone da conta (40104). Conclua a verificação antes de pesquisar novamente.','',true,true);
  if(count($failed)===count($seeds))radarReturn('Pesquisa sem confirmação. '.implode(', ',$failed).'. Confira saldo e histórico do provedor antes de repetir.');
  $id=date('YmdHis').bin2hex(random_bytes(4));
  seoWrite('dfs-run:'.$id,['seed'=>implode(' · ',$seeds),'seeds'=>$seeds,'failed'=>$failed,'at'=>nowLocal(),'cost'=>$known?round($cost,6):null,'items'=>array_values($items)]);
- audit('Pesquisa manual DataForSEO');radarReturn($items?'Consulta salva no histórico.':'Consulta sem sugestões disponíveis.',$id);
+ audit('Pesquisa manual DataForSEO');
+ if($failed)radarReturn('Pesquisa parcial. Os resultados recebidos foram salvos.'.($blocked?' Verifique sua conta no DataForSEO (40104).':''),$id,true,$blocked>0);
+ radarReturn($items?'Consulta salva no histórico.':'Consulta sem sugestões disponíveis.',$id,false);
 }
 function radarDiagnose($results,$cfg){
  $profile=keywordSet(implode(' ',array_intersect_key($cfg,array_flip(['sector','audience','services']))));

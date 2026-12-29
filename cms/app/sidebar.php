@@ -51,3 +51,11 @@ echo '<main class="'.$page.'"><small>'.($writing?'Publicação':h(array_key_firs
 echo '<h1>'.($writing&&isset($_GET['edit'])?'Editar conteúdo':$pages[$page][1]).'</h1>';
 if(isset($descriptions[$page]))echo '<p class="lead">'.h($descriptions[$page]).'</p>';
 if(isset($_SESSION['flash'])){echo '<p role="status" class="success">'.h($_SESSION['flash']).'</p>';unset($_SESSION['flash']);}
+
+if($admin&&isset($_SESSION['dfsAlert'])){
+ [$message,$verify]=$_SESSION['dfsAlert'];
+ unset($_SESSION['dfsAlert']);
+ echo '<p role="alert" class="success" style="background:#fff0e5;color:#853408">'.h($message);
+ if($verify)echo ' <a style="color:inherit;text-decoration:underline" href="https://app.dataforseo.com/" target="_blank" rel="noopener noreferrer">Abrir DataForSEO ↗</a>';
+ echo '</p>';
+}

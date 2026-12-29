@@ -1,4 +1,8 @@
 <?php
+$bank=isset($_GET['bank']);
+echo '<nav class="plan-actions" aria-label="Pesquisa e planejamento"><a class="btn" href="?page=keywords" '.(!$bank?'aria-current="page"':'').'>Pesquisa</a><a class="btn" href="?page=keywords&bank=1" '.($bank?'aria-current="page"':'').'>Banco de pautas</a></nav>';
+if($bank){require ROOT.'/app/plan-bank.php';return;}
+$plans=q("SELECT slot FROM @seo WHERE slot LIKE 'plan:%'")->fetchAll(PDO::FETCH_COLUMN);
 $cfg=radarProfile();
 $ready=!empty($cfg['auth'])&&!empty($cfg['sector']);
 unset($cfg['auth']);
@@ -62,6 +66,8 @@ foreach($items as $i=>$r){
  $before=$previous[implode(' ',termsOf($word))]??null;
  if($google&&$before)echo '<p>Comparação com '.h($lastDate).' · cliques '.sprintf('%+d',$google['clicks']-$before['clicks']).' · impressões '.sprintf('%+d',$google['impressions']-$before['impressions']).' · posição anterior '.round($before['position'],1).'</p>';
  if($r['match'])echo '<p>Possível sobreposição · <a href="?edit='.$r['match'][0].'">'.h($r['match'][1]).' ↗</a></p>';
- $prompt='Tema: '.$word.'. Público: '.$cfg['audience'].'. Segmento: '.$cfg['sector'].'. Objetivo: '.($cfg['goal']==='leads'?'atrair clientes':'informar o leitor').'. Responda à intenção de busca sem inventar dados.';
- echo '<a class="btn" href="?new&pauta='.rawurlencode($prompt).'&focus='.rawurlencode($word).'">Usar no editor</a> <a class="btn" href="?page=keywords&seed='.rawurlencode($word).'#research">Explorar variações</a></details>';
+ $key=planKey($word);
+ if(in_array('plan:'.$key,$plans,true))echo '<a class="btn" href="?page=keywords&bank=1#plan-'.$key.'">Ver no banco de pautas</a> ';
+ else planActions($key,$run);
+ echo '<a class="btn" href="?page=keywords&seed='.rawurlencode($word).'#research">Explorar variações</a></details>';
 }

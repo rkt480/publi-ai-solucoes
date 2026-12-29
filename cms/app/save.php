@@ -30,6 +30,11 @@ $start=val('starts')?:nowLocal();$end=val('ends')?:null;
 if(!strtotime($start)||($end&&strtotime($end)<=strtotime($start)))fail('Confira as datas.',422);
 if($status==='publicado'&&strtotime($start)>time())$status='agendado';
 q('START TRANSACTION');
+if(val('plan')){
+ if(!$admin||$id||$kind!=='artigo')fail('A pauta deve ser vinculada a um novo artigo.',422);
+ $linkedPlan=planRead(val('plan'),true);
+ if(isset($linkedPlan['post']))fail('Esta pauta já tem um artigo. Abra o banco de pautas.',409);
+}
 $p=$id?q('SELECT * FROM @posts WHERE id=? FOR UPDATE',$id)->fetch():[];
 if($id&&(!$p||(!$publish&&($p['author']!=$uid||$p['status']!='rascunho'))))fail();
 $media=$p['media']??null;
@@ -43,6 +48,10 @@ $media=$newMedia??$media;
 $args=[$media,$kind,val('title'),val('slug'),val('summary'),$body,val('cta'),$url,$status,$start,$end,$id?:$uid];
 q(($id?'UPDATE @posts':'INSERT INTO @posts').' SET media=?,kind=?,title=?,slug=?,summary=?,body=?,cta=?,url=?,status=?,starts=?,ends=?'.($id?' WHERE id=?':',author=?'),...$args);
 $postId=$id?:q('SELECT LAST_INSERT_ID()')->fetchColumn();
+if(isset($linkedPlan)){
+ $linkedPlan['post']=(int)$postId;
+ seoWrite('plan:'.val('plan'),$linkedPlan);
+}
 if(isset($_POST['seoTitle']))seoWrite('post:'.$postId,seoInput());
-q('DELETE FROM @seo WHERE slot=?',"draft:$uid:$id");
+q('DELETE FROM @seo WHERE slot=?',draftSlot($id,val('plan')));
 refreshSite();q('COMMIT');

@@ -5,7 +5,7 @@ export function workspace(editor,form){
  const idea=new URLSearchParams(location.search).get('pauta')
  if(idea)el('brief').value=idea
  async function post(op,extra={}){
-  const body=new URLSearchParams({op,csrf:field('csrf').value,id:field('id').value,...extra})
+  const body=new URLSearchParams({op,csrf:field('csrf').value,id:field('id').value,plan:field('plan')?.value||'',...extra})
   const res=await fetch(location.pathname,{method:'POST',body})
   if(!res.ok)throw Error()
   return res.json()
@@ -19,7 +19,7 @@ export function workspace(editor,form){
   if(saving||hold)return
   if(busy){again=true;return}
   busy=true
-  const fields=[...new FormData(form)].filter(([k,v])=>typeof v==='string'&&!['csrf','id','op','restore'].includes(k))
+  const fields=[...new FormData(form)].filter(([k,v])=>typeof v==='string'&&!['csrf','id','op','plan','restore'].includes(k))
   try{
    await post('draft',{fields:JSON.stringify(fields)})
    note.textContent='Cópia privada salva às '+new Date().toLocaleTimeString('pt-BR')+' · arquivos de capa não incluídos.'
@@ -44,7 +44,7 @@ export function workspace(editor,form){
    const indexes={}
    for(const key of ['toc','noindex'])field(key).checked=false
    for(const [k,v] of data){
-    if(['csrf','op','id','restore','status','image'].includes(k))continue
+    if(['csrf','op','id','plan','restore','status','image'].includes(k))continue
     if(k==='body'){editor.commands.setContent(v);field('body').value=editor.getHTML();continue}
     const controls=Array.from(form.elements).filter(x=>x.name===k)
     const i=indexes[k]||0;indexes[k]=i+1

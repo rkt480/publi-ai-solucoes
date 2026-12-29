@@ -112,3 +112,11 @@ summary::marker{color:#687793}
 @media(max-width:760px){
  #ideas .entry{grid-template-columns:minmax(0,1fr);gap:12px}
 }
+.plan-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.plan-actions button,.plan-actions .btn{margin:0;white-space:nowrap}
+.plan-actions button:not(:first-child),.plan-actions .btn:not([aria-current]){background:#e9edf4;color:var(--ink)}
+.plan-actions button:disabled{opacity:.55;cursor:wait}
+.plan-card{background:white;border:1px solid var(--line);border-radius:16px;padding:clamp(14px,3vw,24px);margin:20px 0;scroll-margin-top:60px;overflow-wrap:anywhere}
+.plan-card:target{border-color:#7897c0}
+.plan-card h2{margin:6px 0}
+.plan-card li{margin:6px 0}

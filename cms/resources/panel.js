@@ -55,27 +55,27 @@ if(place){
  place.onchange=scope.onchange=render
  render()
 }
-const ideas=document.querySelector('#ideas')
-if(ideas){
- const request=ideas.previousElementSibling
- request.onsubmit=async event=>{
-  event.preventDefault()
-  const button=request.querySelector('button')
-  button.disabled=true;ideas.textContent='Preparando pautas…'
-  try{
-   const res=await fetch(location.pathname,{method:'POST',body:new FormData(request)})
-   const raw=await res.text()
-   if(!res.ok)throw Error(raw.length<220?raw:'Confira o acesso à API.')
-   const data=JSON.parse(raw)
-   ideas.textContent=''
-   for(const text of data.ideas){
-    const row=document.createElement('section'),link=document.createElement('a')
-    row.className='entry';row.textContent=text
-    link.className='btn';link.textContent='Usar pauta'
-    link.href='?new&pauta='+encodeURIComponent(text)
-    row.append(link);ideas.append(row)
-   }
-  }catch(e){ideas.textContent=e.message}
-  finally{button.disabled=false}
- }
-}
+document.addEventListener('submit',async event=>{
+ const button=event.submitter
+ if(button?.name!=='action'||button.value!=='generate')return
+ event.preventDefault()
+ if(!confirm('Gerar três pautas com a OpenAI? Esta ação pode gerar custos. Serão enviados o termo e suas métricas, o perfil do negócio, títulos publicados e temas salvos.'))return
+ const form=event.target,body=new FormData(form)
+ body.set('action','generate')
+ body.set('confirmed','1')
+ const message=form.querySelector('[role=status]')||document.createElement('p')
+ message.setAttribute('role','status')
+ form.append(message)
+ message.textContent='Preparando três alternativas de pauta…'
+ const buttons=form.querySelectorAll('button')
+ buttons.forEach(b=>b.disabled=true)
+ try{
+  const response=await fetch(location.pathname,{method:'POST',body})
+  const text=await response.text()
+  if(!response.ok&&text.length<240){message.textContent=text;return}
+  const {url}=JSON.parse(text)
+  if(!url)throw Error()
+  location.assign(url)
+ }catch{message.textContent='Não foi possível confirmar a geração. Consulte o banco de pautas antes de tentar novamente.'}
+ finally{buttons.forEach(b=>b.disabled=false)}
+})

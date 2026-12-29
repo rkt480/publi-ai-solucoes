@@ -18,9 +18,13 @@ function editVersion($id,$version){
  if(!$raw)fail('Versão indisponível.',404);
  return json_decode($raw,true,512,JSON_THROW_ON_ERROR);
 }
-function editorHistory($id){
- global $uid;
- $draft=seoRead("draft:$uid:$id");
+function draftSlot($id,$plan){
+ global $uid,$admin;
+ if(!$id&&$admin&&preg_match('/^[a-f0-9]{64}$/D',$plan))return "draft:$uid:plan:$plan";
+ return "draft:$uid:$id";
+}
+function editorHistory($id,$plan=''){
+ $draft=seoRead(draftSlot($id,$plan));
  echo '<div id="draftInfo" role="status">Cópia automática privada · arquivos de capa exigem salvamento manual.</div>';
  if($draft){
   echo '<details open><summary>Cópia automática de '.h($draft['time']).'</summary><button type="button" id="resumeDraft" data-draft="'.h(json_encode($draft['fields'])).'">Recuperar no editor</button> <button type="button" id="forgetDraft">Descartar cópia</button></details>';
@@ -39,7 +43,7 @@ function draftAction(){
   $post=q('SELECT author,status FROM @posts WHERE id=?',$id)->fetch();
   if(!$post||(!$publish&&($post['author']!=$uid||$post['status']!=='rascunho')))fail();
  }
- $slot="draft:$uid:$id";
+ $slot=draftSlot($id,val('plan'));
  if(val('op')==='forget')q('DELETE FROM @seo WHERE slot=?',$slot);
  else{
   $data=val('fields');

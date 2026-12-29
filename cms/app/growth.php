@@ -58,8 +58,4 @@ if($page==='growth'){
   echo '<a href="?edit='.$r['id'].'" class="btn">Revisar no editor</a></details>';
  }
  echo '<a href="?page=central" class="btn">Ver links quebrados, 404 e indexação</a>';
-}else{
- echo '<p>Envie até 60 títulos publicados à OpenAI para sugerir pautas complementares. Cada pedido usa a API configurada.</p>';
- form('ideas');submitForm('Sugerir pautas com IA');
- echo '<div id="ideas" role="status"></div>';
 }

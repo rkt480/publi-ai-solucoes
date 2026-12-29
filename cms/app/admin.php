@@ -1,5 +1,6 @@
 <?php
 require ROOT.'/app/ai.php';
+require ROOT.'/app/planning.php';
 require ROOT.'/app/guide-ai.php';
 require ROOT.'/app/versions.php';
 require ROOT.'/app/analysis.php';
@@ -84,7 +85,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if($op==='guide')require ROOT.'/app/guide.php';
  if($write&&in_array($op,['draft','forget'],true))draftAction();
  if($write&&$op==='review')editorReview();
- if($write&&$op==='ideas')aiGenerate(false,true);
+ if($admin&&$op==='planning'){require ROOT.'/app/keywords.php';planPost();}
  if($admin&&in_array($op,['person','discovery'],true)){
   require ROOT.'/app/central.php';centralSave();
  }
@@ -120,8 +121,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  audit($op);go();
  }
 }
-echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=3"><script defer src="'.h($mount).'/assets/panel.js?v=4"></script>';
-if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=6"></script>';
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=4"><script defer src="'.h($mount).'/assets/panel.js?v=5"></script>';
+if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=7"></script>';
 echo '</head><body>';
 if(!$user){
  echo '<article class="login"><div class="brand">Publi <span>AI</span></div><small>Gestão de conteúdo</small><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
@@ -141,7 +142,7 @@ $smart=guideEnabled(seoRead('openai'));
 echo '<div id="guide" data-smart="'.(int)$smart.'" data-profile="'.h($role).'" style="--guide-bottom:'.($writing?'98px':'22px').'" data-greeting="'.h($greeting).'" data-admin="'.(int)$admin.'" data-screen="'.h($page).'" data-user="'.(int)$uid.'" data-base="'.h($mount).'"></div><script defer src="'.h($mount).'/assets/guide.js?v=2"></script>';
 if($admin&&!$growthReady)echo '<p role="alert">Para ativar versões e métricas, importe cms/database/migrations/004.sql com o prefixo do banco. O restante do painel segue disponível.</p>';
 if($page==='growth'&&!$growthReady)exit;
-if(in_array($page,['growth','quality','ideas'],true))require ROOT.'/app/growth.php';
+if(in_array($page,['growth','quality'],true))require ROOT.'/app/growth.php';
 if($admin&&$page==='central'){require ROOT.'/app/central.php';centralPanel();}
 if($admin&&$page==='migration'){require ROOT.'/app/migration.php';migrationPanel();}
 if($publish&&$page==='banners')require ROOT.'/app/banner-panel.php';
@@ -155,10 +156,19 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
   $p=array_replace($p,array_intersect_key($revision['post'],array_flip(['title','slug','body','url','summary','cta','media'])));
   echo '<p class="success">Versão anterior em revisão. Ao salvar, o estado e as datas escolhidos abaixo serão usados.</p>';
  }
+ $editorPlan=null;
+ if(!$id&&$admin&&is_string($_GET['plan']??null)){
+  require_once ROOT.'/app/keywords.php';
+  $editorPlan=planRead($_GET['plan']);
+  if(isset($editorPlan['post'])){echo '<a href="?edit='.(int)$editorPlan['post'].'">Abrir artigo já vinculado</a>';exit;}
+  $p['title']=$editorPlan['ideas'][$editorPlan['choice']??-1]['title']??$editorPlan['item']['word'];
+  echo '<p><a href="?page=keywords&bank=1#plan-'.h($_GET['plan']).'">← Banco de pautas</a></p>';
+ }
  form('save');
- editorHistory($id);
+ if($editorPlan)field('','plan','hidden',$_GET['plan']);
+ editorHistory($id,$editorPlan?$_GET['plan']:'');
  if($revision)field('','restore','hidden',(int)$_GET['version']);
- field('','id','hidden',$id);aiPanel();echo '<h2>Publicação</h2><div class="pair">';
+ field('','id','hidden',$id);aiPanel($editorPlan?planBrief($editorPlan):'');echo '<h2>Publicação</h2><div class="pair">';
  foreach(['kind'=>($publish?['artigo','pagina','banner']:['artigo']),'status'=>($publish?['rascunho','publicado','agendado','encerrado']:['rascunho'])] as $k=>$opts){
  echo '<label>'.($k==='kind'?'Tipo':'Situação').'<select name="'.$k.'">';
  foreach($opts as $o)echo '<option '.(($p[$k]??'')===$o?'selected':'').'>'.$o.'</option>';

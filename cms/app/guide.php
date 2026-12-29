@@ -3,7 +3,7 @@
 function guideAnswer($text,$intent='posts',$days=30,$suggest=[]){
  global $admin,$write,$publish;
  $allowed=['posts','schedule','metrics','account'];
- if($write)$allowed=array_merge($allowed,['write','ideas']);
+ if($write)$allowed[]='write';
  if($publish)$allowed[]='banners';
  if($admin)$allowed=array_merge($allowed,['dataforseo','keywords','growth','quality','central','migration','seo','ai','users','history','settings']);
  $mode='Local';$warning='';
@@ -39,7 +39,7 @@ if(preg_match('/\b(este|nesse|neste) mes\b/',$ask))$days=(int)date('j');
 $from=date('Y-m-d',strtotime('-'.($days-1).' days'));
 $help=[
  'dataforseo'=>'Em Administração → DataForSEO, salve o login e a senha da API e revise o perfil do negócio. Nunca envie credenciais pelo chat.',
- 'keywords'=>'Em Desempenho → Palavras-chave, escolha um tema, confira o custo e autorize uma consulta. Abrir o histórico não gera custo. Use Explorar variações para preparar outra pesquisa.',
+ 'keywords'=>'Em Desempenho → Palavras-chave, escolha um tema, confira o custo e autorize uma consulta. Abrir o histórico não gera custo. Use Salvar para depois ou Gerar pautas com IA (OpenAI paga). No Banco de pautas, selecione uma proposta e clique em Criar artigo.',
  'posts'=>'Conteúdos reúne artigos, páginas e banners da capa. Busque pelo título ou endereço e escolha um estado no filtro. O lápis abre o editor quando seu perfil permite.',
  'write'=>'Em Criar conteúdo, informe título e endereço curto. Escreva no editor ou use o assistente de conteúdo. Revise o SEO, selecione a situação e salve. A cópia automática não publica nem guarda o arquivo da capa.',
  'schedule'=>'Escolha Agendado no editor, defina o início em Botão e período de publicação e salve. O cron publica depois desse horário. Se houver atraso, confira o cron da Hostinger.',
@@ -47,7 +47,7 @@ $help=[
  'metrics'=>'Visualizações mostra o total acumulado de acessos por artigo e página. Visitas repetidas e robôs podem entrar na contagem.',
  'growth'=>'Painel e relatórios reúne visitas locais, velocidade e oportunidades. Selecione o período e use Exportar CSV. O Search Console fornece os dados de busca separadamente.',
  'quality'=>'Auditoria editorial compara sequências de seis palavras e termos principais. Um alerta indica o que revisar, sem provar plágio ou competição no Google.',
- 'ideas'=>'Em Pautas com IA, solicite ideias com base nos títulos publicados. Use uma pauta para abrir o editor. Essa geração utiliza a API paga da OpenAI.',
+
  'central'=>'A Central de SEO mostra pendências locais, links internos ausentes e erros 404. O sitemap lista páginas elegíveis. Para confirmar a indexação, use Consultar Google com o Search Console conectado.',
  'seo'=>'SEO e Analytics guarda os tokens de verificação do Google e Bing, o ID do GA4 e as regras 301. Para redirecionar, informe um par de slugs por linha, antigo e novo, separados por espaço.',
  'migration'=>'A migração identifica links antigos e prepara a regra 301. Simular não altera dados. A aplicação ocorre na cópia de destino, depois do backup e do ajuste de SITE_URL. Ela não transfere arquivos nem configura DNS.',
@@ -60,9 +60,9 @@ $help=[
 $matches=fn($re)=>preg_match('~\b('.$re.')\b~',$ask);
 $intent='';
 foreach([
- 'dataforseo'=>'dataforseo','keywords'=>'pesquisar palavras|volume de buscas','migration'=>'migr\w*|dominio|dns','banners'=>'banners?|anuncios?|publicidade|ctr dos banners','schedule'=>'agenda\w*|programad\w*|cron|atrasad\w*',
+ 'dataforseo'=>'dataforseo','keywords'=>'pautas?|ideias|pesquisar palavras|volume de buscas','migration'=>'migr\w*|dominio|dns','banners'=>'banners?|anuncios?|publicidade|ctr dos banners','schedule'=>'agenda\w*|programad\w*|cron|atrasad\w*',
  'account'=>'senha|minha conta|meu perfil','users'=>'usuarios?|equipe|perfis','history'=>'atividade\w*|historico de acesso',
- 'ideas'=>'pautas?|ideias','ai'=>'openai|chave|api|modelo','quality'=>'plagio|origina\w*|canibal\w*|duplicad\w*|auditoria',
+ 'ai'=>'openai|chave|api|modelo','quality'=>'plagio|origina\w*|canibal\w*|duplicad\w*|auditoria',
  'seo'=>'redirecion\w*|301|analytics|ga4|bing','central'=>'seo|google|index\w*|sitemap|404|links? quebrados?|discover|schema',
  'growth'=>'velocidade|lcp|inp|cls|ttfb|desempenho|relatorios?|resum\w*|numeros?|visitas?|acessos?|trafego',
  'metrics'=>'mais lid\w*|ranking|visualiz\w*|populares?','write'=>'escrever|editor|publicar|criar|capa|versoes|recuperar|rascunho automatico',
@@ -80,7 +80,7 @@ if($matches('capa')&&$write)guideAnswer('Na seção Imagem de capa, escolha um a
 if($matches('sair|apagar|excluir|publique|delete|mude|altere|desative|ative'))guideAnswer('Posso consultar e explicar. Não executo alterações pelo chat. '.($help[$intent]??''),$intent,$days);
 if($matches('como usar esta tela'))$intent=$page;
 if(!isset($help[$intent]))guideAnswer('Posso explicar as telas do blog e consultar artigos, agenda e indicadores disponíveis para seu perfil. Experimente uma destas perguntas.','',$days,$tips);
-if((in_array($intent,['dataforseo','keywords','growth','quality','users','history','seo','central','ai','settings','migration'])&&!$admin)||($intent==='banners'&&!$publish)||(in_array($intent,['write','ideas'])&&!$write))guideAnswer('Essa consulta exige outro perfil de acesso.','account',$days,$tips);
+if((in_array($intent,['dataforseo','keywords','growth','quality','users','history','seo','central','ai','settings','migration'])&&!$admin)||($intent==='banners'&&!$publish)||($intent==='write'&&!$write))guideAnswer('Essa consulta exige outro perfil de acesso.','account',$days,$tips);
 if($matches('como|onde|porque|por que|serve|explique|usar|significa|funciona|esta tela|aqui|isso'))guideAnswer($help[$intent],$intent,$days,$tips);
 $where=$write&&!$publish?'author='.(int)$uid:'1=1';
 if($intent==='schedule'){

@@ -1,6 +1,10 @@
 <?php
 $s=$revision['seo']??seoRead('post:'.$id);
 if(!$id&&is_string($_GET['focus']??null))$s['focus']=$_GET['focus'];
+if($editorPlan){
+ $s['focus']=$editorPlan['item']['word'];
+ $s['secondary']=implode(', ',$editorPlan['ideas'][$editorPlan['choice']??-1]['secondary']??[]);
+}
 echo '<label>Categoria do artigo<select name="topic">';
 foreach([''=>'Geral']+TOPICS as $key=>$label)echo '<option value="'.$key.'" '.(($s['topic']??'')===$key?'selected':'').'>'.$label.'</option>';
 echo '</select></label>';

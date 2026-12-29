@@ -1,5 +1,5 @@
-import {createIcons,Globe,Image,FileText,SquarePen,CalendarDays,ChartColumn,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen} from 'lucide'
-createIcons({icons:{Globe,Image,FileText,SquarePen,CalendarDays,ChartColumn,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen}})
+import {createIcons,Globe,Image,FileText,SquarePen,CalendarDays,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen} from 'lucide'
+createIcons({icons:{Globe,Image,FileText,SquarePen,CalendarDays,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen}})
 const toggle=document.querySelector('#toggle')
 function drawer(open){
  document.body.classList.toggle('opened',open)

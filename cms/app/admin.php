@@ -120,7 +120,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  audit($op);go();
  }
 }
-echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=3"><script defer src="'.h($mount).'/assets/panel.js?v=3"></script>';
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=3"><script defer src="'.h($mount).'/assets/panel.js?v=4"></script>';
 if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=6"></script>';
 echo '</head><body>';
 if(!$user){

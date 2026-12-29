@@ -3,19 +3,19 @@ function icon($id){return '<i aria-hidden="true" data-lucide="'.$id.'"></i>';}
 $writing=isset($_GET['new'])||isset($_GET['edit']);
 $page=$writing?'write':($_GET['page']??'posts');
 $groups=['Publicação'=>['posts'=>['file-text','Conteúdos'],'schedule'=>['calendar-days','Agendados']],
-'Desempenho'=>['metrics'=>['chart-column','Visualizações']],
+'Desempenho'=>['metrics'=>['eye','Visualizações']],
 'Administração'=>['account'=>['user-round','Minha conta']]];
 if($write)$groups['Publicação']['write']=['square-pen','Criar conteúdo'];
 if($publish)$groups['Publicação']['banners']=['image','Banners'];
 if($write)$groups['Publicação']['ideas']=['sparkles','Pautas com IA'];
 if($admin){
  $groups['Desempenho']['keywords']=['search','Palavras-chave'];
- $groups['Desempenho']['growth']=['chart-column','Painel e relatórios'];
- $groups['Desempenho']['quality']=['search','Auditoria editorial'];
- $groups['Desempenho']['central']=['chart-column','Central de SEO'];
+ $groups['Desempenho']['growth']=['layout-dashboard','Painel e relatórios'];
+ $groups['Desempenho']['quality']=['clipboard-check','Auditoria editorial'];
+ $groups['Desempenho']['central']=['target','Central de SEO'];
  $groups['Administração']['migration']=['globe','Migração de domínio'];
- $groups['Desempenho']['seo']=['search','SEO e Analytics'];
- $groups['Administração']=['ai'=>['sparkles','OpenAI'],'dataforseo'=>['chart-column','DataForSEO'],'users'=>['users','Usuários'],'history'=>['history','Atividade'],'settings'=>['settings','Ajustes']]+$groups['Administração'];
+ $groups['Desempenho']['seo']=['chart-no-axes-combined','SEO e Analytics'];
+ $groups['Administração']=['ai'=>['sparkles','OpenAI'],'dataforseo'=>['database','DataForSEO'],'users'=>['users','Usuários'],'history'=>['history','Atividade'],'settings'=>['settings','Ajustes']]+$groups['Administração'];
 }
 $pages=array_merge(...array_values($groups));
 if(!isset($pages[$page]))fail();

@@ -40,7 +40,7 @@ if(strlen($term)>240)fail('Reduza a pesquisa.',422);
 if($track&&!$filtered&&$_SERVER['REQUEST_METHOD']==='GET'){
  q("INSERT INTO @performance(day,post_id,metric,bucket) VALUES(?,?,'views',0) ON DUPLICATE KEY UPDATE hits=hits+1",date('Y-m-d'),$item['id']??0);
 }
-$file=$store.'/cache/'.hash('sha256',serialize([8,$track,$settings,$name,$base,$path])).'.html';
+$file=$store.'/cache/'.hash('sha256',serialize([9,$track,$settings,$name,$base,$path])).'.html';
 $showCampaigns=($item['kind']??'')==='artigo';
 if(!$filtered&&is_file($file)&&filemtime($file)>time()-600){
  if($showCampaigns)campaignOutput(file_get_contents($file),$item['id']);else readfile($file);

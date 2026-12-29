@@ -1,5 +1,6 @@
 <?php
 require ROOT.'/app/ai.php';
+require ROOT.'/app/guide-ai.php';
 require ROOT.'/app/versions.php';
 require ROOT.'/app/analysis.php';
 require ROOT.'/app/campaigns.php';
@@ -134,7 +135,8 @@ if(!$user){
 }
 require ROOT.'/app/sidebar.php';
 $greeting=(int)date('G')<12?'Bom dia':((int)date('G')<18?'Boa tarde':'Boa noite');
-echo '<div id="guide" style="--guide-bottom:'.($writing?'98px':'22px').'" data-greeting="'.h($greeting).'" data-admin="'.(int)$admin.'" data-screen="'.h($page).'" data-user="'.(int)$uid.'" data-base="'.h($mount).'"></div><script defer src="'.h($mount).'/assets/guide.js"></script>';
+$smart=guideEnabled(seoRead('openai'));
+echo '<div id="guide" data-smart="'.(int)$smart.'" data-profile="'.h($role).'" style="--guide-bottom:'.($writing?'98px':'22px').'" data-greeting="'.h($greeting).'" data-admin="'.(int)$admin.'" data-screen="'.h($page).'" data-user="'.(int)$uid.'" data-base="'.h($mount).'"></div><script defer src="'.h($mount).'/assets/guide.js?v=2"></script>';
 if($admin&&!$growthReady)echo '<p role="alert">Para ativar versões e métricas, importe cms/database/migrations/004.sql com o prefixo do banco. O restante do painel segue disponível.</p>';
 if($page==='growth'&&!$growthReady)exit;
 if(in_array($page,['growth','quality','ideas'],true))require ROOT.'/app/growth.php';

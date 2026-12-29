@@ -103,6 +103,14 @@ Para recompilar o monitor dentro de cms, use ./node_modules/.bin/esbuild resourc
 
 ## Assistente do painel
 
-O balão abre por clique após o login. Pergunte sobre a tela atual, artigos publicados, rascunhos, agenda, acessos, campanhas e SEO. As respostas usam regras e consultas fixas, limitadas pelo perfil. O chat não altera dados nem chama a OpenAI. Dados do CRM não são consultados. Os períodos de visitas usam os dados locais disponíveis desde a ativação das métricas. O histórico fica no sessionStorage da aba, com até oito conversas e vinte perguntas por conversa, e é limpo ao sair pelo botão do painel.
+O balão abre por clique após o login. Pergunte sobre a tela atual, artigos publicados, rascunhos, agenda, acessos, campanhas e SEO. As respostas usam regras e consultas fixas, limitadas pelo perfil. O modo local não chama a OpenAI. Ambos os modos são somente leitura para o conteúdo. Dados do CRM não são consultados. Os períodos de visitas usam os dados locais disponíveis desde a ativação das métricas. O histórico fica no sessionStorage da aba, com até oito conversas e vinte perguntas por conversa, e é limpo ao sair pelo botão do painel.
 
 O microfone usa reconhecimento de fala do navegador em português brasileiro, que pode depender de processamento externo do próprio navegador. O CMS recebe apenas o texto após envio. Não há upload nem reprodução de mensagens de voz. Para recompilar dentro de cms, use ./node_modules/.bin/esbuild resources/guide.js --bundle --minify --outfile=../blog/assets/guide.js.
+
+## Suporte inteligente no balão
+
+Com chave cadastrada, o administrador pode alternar entre OpenAI e modo local no chat. A preferência vale na aba. Em OpenAI, configure o modelo com suporte à API Responses e JSON Schema, o limite diário individual e o acesso da equipe. Editores e redatores precisam das duas permissões de equipe. Analistas usam apenas as regras locais.
+
+O modo inteligente envia à OpenAI a pergunta, até cinco pares de mensagens inteligentes, nomes autorizados de telas e campos, instruções de uso, a resposta local e um resumo de dados permitidos pelo perfil. Pode incluir títulos publicados, contagens, datas, nomes de campanhas, termos de busca e metadados salvos do conteúdo aberto. Não inclua informações confidenciais nas perguntas. A solicitação usa store=false. As mensagens não são gravadas pelo CMS no banco. O chat contabiliza tentativas diárias e tokens informados pela API na tabela SEO. O limite padrão é 30 tentativas por usuário por dia no fuso do site, independente da geração editorial.
+
+Falhas da API exibem a resposta local identificada. A assistente não acessa o CRM, não faz busca externa nem altera o site. As orientações da IA podem conter erros. Recompile com o comando do balão acima.

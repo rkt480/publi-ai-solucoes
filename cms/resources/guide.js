@@ -1,8 +1,8 @@
 import {createIcons,MessageCircle,Plus,History,Maximize2,X,Mic,ArrowUp,Copy,Minimize2} from 'lucide'
 const root=document.getElementById('guide')
 const shadow=root.attachShadow({mode:'open'})
-const {base,user,screen,admin,greeting}=root.dataset
-shadow.innerHTML=`<link rel="stylesheet" href="${base}/assets/guide.css">
+const {base,user,screen,admin,greeting,smart,profile}=root.dataset
+shadow.innerHTML=`<link rel="stylesheet" href="${base}/assets/guide.css?v=2">
 <button id="launch" title="Abrir assistente" aria-label="Abrir assistente" aria-expanded="false"><i data-lucide="message-circle"></i></button>
 <section hidden role="dialog" aria-label="Assistente do blog">
 <header><img src="${base}/assets/guide.svg" alt=""><div><b>Sua assistente</b><small>Blog · Somente leitura</small></div>
@@ -10,13 +10,34 @@ shadow.innerHTML=`<link rel="stylesheet" href="${base}/assets/guide.css">
 <button id="history" title="Histórico" aria-label="Histórico"><i data-lucide="history"></i></button>
 <button id="expand" title="Expandir ou reduzir" aria-label="Expandir ou reduzir"><i data-lucide="maximize-2"></i></button>
 <button id="close" title="Fechar" aria-label="Fechar"><i data-lucide="x"></i></button></header>
+<label id="switch" hidden><input type="checkbox" id="smart"> Usar OpenAI · consumo de API</label>
 <main aria-live="polite"></main><small id="info" role="status"></small>
 <form><textarea rows="1" maxlength="450" placeholder="Pergunte sobre o blog…" aria-label="Pergunta"></textarea><button type="button" id="mic" title="Ditar pergunta" aria-label="Ditar pergunta"><i data-lucide="mic"></i></button><button id="send" title="Enviar" aria-label="Enviar"><i data-lucide="arrow-up"></i></button></form></section>`
 const $=q=>shadow.querySelector(q)
 const icons=()=>createIcons({root:shadow,icons:{MessageCircle,Plus,History,Maximize2,X,Mic,ArrowUp,Copy,Minimize2}})
 icons()
 const box=$('section'),main=$('main'),input=$('textarea'),info=$('#info')
-const key='publi.guide.'+user
+const key='publi.guide.'+user+'.'+profile
+const ai=$('#smart')
+$('#switch').hidden=smart!=='1'
+ai.checked=smart==='1'&&sessionStorage.getItem(key+'.mode')!=='local'
+ai.onchange=()=>{sessionStorage.setItem(key+'.mode',ai.checked?'ai':'local');messages=[];draw()}
+function context(){
+ if(!ai.checked)return '[]'
+ const recent=[]
+ for(const m of [...messages].reverse()){
+  if(!m.smart)break
+  recent.unshift({q:m.question,a:m.text.slice(0,1500)})
+  if(recent.length===5)break
+ }
+ return JSON.stringify(recent)
+}
+let currentField=''
+document.addEventListener('focusin',event=>{
+ const target=event.target
+ if(!target.matches('input,textarea,select,[contenteditable=true]'))return
+ currentField=target.isContentEditable?'body':target.name||target.id||''
+})
 let sessions=[],busy=false,voice=null,recording=false
 try{sessions=JSON.parse(sessionStorage.getItem(key)||'[]')}catch{}
 let messages=sessions[0]||[]
@@ -36,11 +57,12 @@ function draw(){
  if(!messages.length){
   make('h2',greeting+'!')
   make('p','Posso consultar os dados do blog e mostrar como usar cada tela.',main)
-  make('p','Escolha uma pergunta ou escreva com suas palavras. Não envie senhas ou chaves.',main,'intro')
+  make('p',ai.checked?'A OpenAI recebe sua pergunta, até cinco trocas recentes e um resumo autorizado do painel. Não envie dados sensíveis. Desmarque para usar apenas respostas locais.':'Modo local por palavras-chave. Não envie senhas ou chaves.',main,'intro')
   suggestions([admin==='1'?'Resuma os números dos últimos 30 dias':'Quantos artigos temos?', 'Quais são os artigos mais lidos?','O que está agendado?','Como usar esta tela?'])
  }else{
   for(const m of messages){
    make('div',m.question,main,'question')
+   make('small',[m.mode,m.warning].filter(Boolean).join(' · '))
    const a=make('div',m.text,main,'answer')
    const actions=make('div','',a,'actions')
    if(m.url&&/^\?(new|page=[a-z]+(&days=\d+)?)$/.test(m.url)){
@@ -50,25 +72,25 @@ function draw(){
    copy.onclick=async()=>{try{await navigator.clipboard.writeText(m.text+(m.url?'\n'+new URL(m.url,location.href):''));copy.textContent='Copiado'}catch{info.textContent='Selecione o texto para copiar.'}}
   }
   suggestions(messages.at(-1).suggest||[])
-  main.scrollTop=main.scrollHeight
+  main.scrollTop=main.querySelectorAll('.question')[messages.length-1].offsetTop-main.offsetTop-10
  }
 }
 async function ask(text){
  if(busy||!text.trim())return
  if(/sk-[a-z0-9_-]{12,}/i.test(text)){info.textContent='Remova a chave antes de enviar.';return}
  const last=messages.at(-1)
- busy=true;input.value='';info.textContent='Consultando o painel…'
+ busy=true;ai.disabled=true;input.value='';info.textContent=ai.checked?'Analisando com a OpenAI…':'Consultando o painel…'
  make('div',text,main,'question');main.scrollTop=main.scrollHeight
  try{
-  const body=new URLSearchParams({csrf:document.querySelector('#sidebar input[name=csrf]').value,op:'guide',question:text,screen,previous:last?.intent||'',days:last?.days||30})
+  const body=new URLSearchParams({csrf:document.querySelector('#sidebar input[name=csrf]').value,op:'guide',field:currentField,smart:ai.checked?'1':'0',context:context(),post:document.querySelector('#writing input[name=id]')?.value||'0',question:text,screen,previous:last?.intent||'',days:last?.days||30})
   const res=await fetch(location.pathname,{method:'POST',body})
   if(!res.ok)throw Error()
   const reply=await res.json()
-  messages.push({...reply,question:text})
+  messages.push({...reply,smart:reply.mode==='OpenAI',question:text})
   if(messages.length>20)messages.shift()
   persist();draw()
  }catch{draw();input.value=text;info.textContent='Não consegui consultar agora. Confira a conexão e a sessão.'}
- finally{busy=false;input.focus()}
+ finally{busy=false;ai.disabled=false;input.focus()}
 }
 function toggle(open){
  if(!open&&recording)voice.abort()

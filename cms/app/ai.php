@@ -73,6 +73,12 @@ function aiConfigure(){
  $imageModel=val('imageModel')?:'gpt-image-2';
  if(!preg_match('/^gpt-image-[a-z0-9.-]{1,60}$/D',$imageModel))throw new AiConfigIssue('Confira o modelo de imagem.');
  $settings['imageModel']=$imageModel;
+ $chatModel=val('chatModel')?:$model;
+ if(!preg_match('/^[a-zA-Z0-9._-]{1,90}$/D',$chatModel))throw new AiConfigIssue('Confira o modelo da assistente.');
+ $settings['chatModel']=$chatModel;
+ $settings['chat']=isset($_POST['chat']);
+ $settings['chatTeam']=isset($_POST['chatTeam']);
+ $settings['chatLimit']=min(500,max(1,(int)(val('chatLimit')?:30)));
   $settings['style']=val('style');
   $settings['team']=isset($_POST['team']);
   $key=val('apiKey');
@@ -180,6 +186,12 @@ function aiPreferences(){
  echo '<label>Instruções para todos os artigos<textarea name="style" placeholder="Público, tom de voz, estilo e regras da marca">'.h($config['style']??'').'</textarea></label>
  <label class="check"><input type="checkbox" name="team" '.(!empty($config['team'])?'checked':'').'> Permitir uso da API por editores e redatores</label>
  <label class="check"><input type="checkbox" name="removeKey"> Remover chave salva</label>';
+ $stats=seoRead(guideStatsKey());
+ echo '<h2>Assistente do painel</h2><label class="check"><input type="checkbox" name="chat" '.(($config['chat']??true)?'checked':'').'> Habilitar OpenAI no chat</label>';
+ echo '<label class="check"><input type="checkbox" name="chatTeam" '.(!empty($config['chatTeam'])?'checked':'').'> Liberar chat inteligente para editores e redatores com acesso à API</label>';
+ field('Modelo da assistente','chatModel','text',$config['chatModel']??$config['model']??AI_DEFAULT);
+ field('Limite diário por usuário (1 a 500)','chatLimit','number',$config['chatLimit']??30);
+ echo '<p>Seu uso hoje · '.(int)($stats['calls']??0).' solicitações · '.(int)($stats['input_tokens']??0).' tokens de entrada · '.(int)($stats['output_tokens']??0).' de saída</p>';
  submitForm('Salvar integração');echo '</details>';
 }
 function aiPanel(){

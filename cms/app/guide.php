@@ -6,14 +6,26 @@ function guideAnswer($text,$intent='posts',$days=30,$suggest=[]){
  if($write)$allowed=array_merge($allowed,['write','ideas']);
  if($publish)$allowed[]='banners';
  if($admin)$allowed=array_merge($allowed,['growth','quality','central','migration','seo','ai','users','history','settings']);
+ $mode='Local';$warning='';
+ if(val('smart')==='1'){
+  try{
+   [$reply,$warning]=smartGuide(val('question'),$allowed,$days,$text);
+   if($reply){
+    $text=$reply['answer'];$mode='OpenAI';
+    $intent=in_array($reply['page'],$allowed,true)?$reply['page']:'';
+    $suggest=!empty($reply['follow'])?[$reply['follow']]:[];
+   }
+  }catch(Throwable $e){$warning='IA indisponível. Confira a integração OpenAI no painel.';}
+ }
  $page=in_array($intent,$allowed,true)?$intent:'';
  $url=$page==='write'?'?new':($page?'?page='.$page:'');
- if($page==='growth')$url.='&days='.$days;
+ if($page==='growth'&&in_array($days,[7,28,90]))$url.='&days='.$days;
  header('Content-Type: application/json; charset=utf-8');
- echo json_encode(compact('text','intent','days','suggest','url'),JSON_UNESCAPED_UNICODE);
+ echo json_encode(compact('text','intent','days','suggest','url','mode','warning'),JSON_UNESCAPED_UNICODE);
  exit;
 }
 $question=val('question');
+if(preg_match('~sk-[a-z0-9_-]{12,}~i',$question))fail('Não envie credenciais.',422);
 if(strlen($question)>2000)fail('Pergunta longa demais.',422);
 $ask=' '.implode(' ',termsOf($question)).' ';
 $page=val('screen');

@@ -22,3 +22,7 @@ form:focus-within{outline:2px solid #0b203d;outline-offset:3px}
 textarea{min-width:0;flex:1;resize:none;outline:none;border:none;background:white;padding:4px 9px}
 #info{padding:0 20px}
 @media(max-width:530px){section,section.wide{inset:auto 2vw 1dvh;width:96vw;height:96dvh}header{padding:12px;gap:3px}header button{width:30px;height:30px}header b{font-size:14px}header small{font-size:10px}main{padding:18px}textarea{font-size:16px}#launch{right:12px}}
+
+#switch{font-size:12px;padding:10px 18px;background:#f5f8ff;color:#274367;cursor:pointer}
+#smart{vertical-align:middle;accent-color:#215aca}
+.answer{margin-top:6px}

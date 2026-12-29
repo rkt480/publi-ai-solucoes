@@ -1,7 +1,7 @@
 <?php
 $id=(int)val('id');
 $kind=val('kind');$status=val('status');
-if(!in_array($kind,['artigo','pagina','banner'])||!in_array($status,['publicado','agendado','rascunho','encerrado'])||(!$publish&&($kind!='artigo'||$status!='rascunho')))fail();
+if(!in_array($kind,['artigo','pagina','banner'])||!in_array($status,['publicado','agendado','rascunho','encerrado','inativo'])||(!$publish&&($kind!='artigo'||$status!='rascunho')))fail();
 if(!val('title')||!preg_match('/^[a-z0-9-]{1,180}$/D',val('slug')))fail('Informe título e endereço curto.',422);
 $url=val('url');
 if($url&&!preg_match('~^(?:/(?!/)|https://[^/]+)[^\s\\\\]*$~D',$url))fail('Confira o destino.',422);
@@ -36,7 +36,7 @@ if(val('plan')){
  if(isset($linkedPlan['post']))fail('Esta pauta já tem um artigo. Abra o banco de pautas.',409);
 }
 $p=$id?q('SELECT * FROM @posts WHERE id=? FOR UPDATE',$id)->fetch():[];
-if($id&&(!$p||(!$publish&&($p['author']!=$uid||$p['status']!='rascunho'))))fail();
+if($id&&(!$p||$p['status']==='lixeira'||(!$publish&&($p['author']!=$uid||$p['status']!='rascunho'))))fail();
 $media=$p['media']??null;
 if($id&&$growthReady){
  keepVersion($p,seoRead('post:'.$id));

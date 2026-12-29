@@ -1,5 +1,5 @@
-import {createIcons,Globe,Image,FileText,SquarePen,CalendarDays,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen} from 'lucide'
-createIcons({icons:{Globe,Image,FileText,SquarePen,CalendarDays,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen}})
+import {createIcons,Globe,Image,FileText,SquarePen,CalendarDays,Trash2,Pause,Play,RotateCcw,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen} from 'lucide'
+createIcons({icons:{Globe,Image,FileText,SquarePen,CalendarDays,Trash2,Pause,Play,RotateCcw,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen}})
 const toggle=document.querySelector('#toggle')
 function drawer(open){
  document.body.classList.toggle('opened',open)
@@ -99,3 +99,10 @@ if(research){
  window.addEventListener('pageshow',()=>{if(confirmDfs)confirmDfs.checked=false;estimate()})
  estimate()
 }
+
+document.addEventListener('submit',event=>{
+ const button=event.submitter
+ if(button?.name!=='change')return
+ const title=button.closest('.entry').querySelector('strong').textContent
+ if(!confirm(button.title+' “'+title+'”?'))event.preventDefault()
+})

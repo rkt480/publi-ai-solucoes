@@ -1,5 +1,5 @@
 <?php
-$stages=['Identificada','Planejada','Em produção','Agendada','Publicada','Encerrada'];
+$stages=['Identificada','Planejada','Em produção','Agendada','Publicada','Encerrada','Inativa','Lixeira'];
 $filter=in_array($_GET['stage']??'',$stages,true)?$_GET['stage']:'';
 echo '<h2>Banco de pautas</h2><form method="get"><input type="hidden" name="page" value="keywords"><input type="hidden" name="bank" value="1"><label>Etapa<select name="stage"><option value="">Todas</option>';
 foreach($stages as $stage)echo '<option '.($filter===$stage?'selected':'').'>'.$stage.'</option>';
@@ -11,7 +11,8 @@ foreach(q("SELECT s.slot,s.payload,p.id,p.title,p.status FROM @seo s LEFT JOIN @
  if($filter&&$filter!==$stage)continue;
  $count++;$item=$plan['item'];
  echo '<section class="plan-card" id="plan-'.$key.'"><small>'.$stage.'</small><h2>'.h($item['word']).'</h2><p>'.h($item['volume']??'—').' buscas/mês · Dificuldade '.h($item['kd']??'—').' · <a href="?page=keywords&run='.h($plan['run']).'">Pesquisa de '.h($plan['date']).'</a></p>';
- if($row['id'])echo '<a class="btn" href="?edit='.(int)$row['id'].'">Editar · '.h($row['title']).'</a>';
+ if($stage==='Lixeira')echo '<a href="?page=posts&trash=1">Ver na lixeira</a>';
+ elseif($row['id'])echo '<a class="btn" href="?edit='.(int)$row['id'].'">Editar · '.h($row['title']).'</a>';
  elseif(!$plan['ideas'])planActions($key);
  else{
   echo '<p>Escolha uma abordagem para o artigo. As palavras secundárias são sugestões da IA, sem volume confirmado.</p>';

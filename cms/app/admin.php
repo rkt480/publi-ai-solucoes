@@ -82,6 +82,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }
  if(!$user)fail();
  if($admin&&in_array($op,['dfs-profile','dfs-run'],true)){require ROOT.'/app/keywords.php';radarPost();}
+ if($admin&&$op==='content-state')require ROOT.'/app/content-state.php';
  if($op==='guide')require ROOT.'/app/guide.php';
  if($write&&in_array($op,['draft','forget'],true))draftAction();
  if($write&&$op==='review')editorReview();
@@ -121,7 +122,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  audit($op);go();
  }
 }
-echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=5"><script defer src="'.h($mount).'/assets/panel.js?v=7"></script>';
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=6"><script defer src="'.h($mount).'/assets/panel.js?v=8"></script>';
 if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=7"></script>';
 echo '</head><body>';
 if(!$user){
@@ -149,7 +150,7 @@ if($publish&&$page==='banners')require ROOT.'/app/banner-panel.php';
 if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  $id=(int)($_GET['edit']??0);
  $p=$id?q('SELECT * FROM @posts WHERE id=?',$id)->fetch():[];
- if($id&&(!$p||(!$publish&&($p['author']!=$uid||$p['status']!=='rascunho'))))fail();
+ if($id&&(!$p||$p['status']==='lixeira'||(!$publish&&($p['author']!=$uid||$p['status']!=='rascunho'))))fail();
  $revision=null;
  if($growthReady&&$id&&isset($_GET['version'])){
   $revision=editVersion($id,(int)$_GET['version']);
@@ -169,7 +170,7 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  editorHistory($id,$editorPlan?$_GET['plan']:'');
  if($revision)field('','restore','hidden',(int)$_GET['version']);
  field('','id','hidden',$id);aiPanel($editorPlan?planBrief($editorPlan):'');echo '<h2>Publicação</h2><div class="pair">';
- foreach(['kind'=>($publish?['artigo','pagina','banner']:['artigo']),'status'=>($publish?['rascunho','publicado','agendado','encerrado']:['rascunho'])] as $k=>$opts){
+ foreach(['kind'=>($publish?['artigo','pagina','banner']:['artigo']),'status'=>($publish?['rascunho','publicado','agendado','encerrado','inativo']:['rascunho'])] as $k=>$opts){
  echo '<label>'.($k==='kind'?'Tipo':'Situação').'<select name="'.$k.'">';
  foreach($opts as $o)echo '<option '.(($p[$k]??'')===$o?'selected':'').'>'.$o.'</option>';
  echo '</select></label>';

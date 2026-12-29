@@ -8,7 +8,7 @@ function planRead($key,$lock=false){
 }
 function planStage($status,$plan){
  return match($status){
-  'publicado'=>'Publicada','agendado'=>'Agendada','rascunho'=>'Em produção','encerrado'=>'Encerrada',
+  'publicado'=>'Publicada','agendado'=>'Agendada','rascunho'=>'Em produção','encerrado'=>'Encerrada','inativo'=>'Inativa','lixeira'=>'Lixeira',
   default=>!empty($plan['planned'])?'Planejada':'Identificada'
  };
 }

@@ -127,3 +127,12 @@ summary::marker{color:#687793}
 .seed-list input[type=checkbox]{flex:none;width:15px;height:15px;margin:0;padding:0;accent-color:#3372dc}
 #dfsTotal{font-weight:600;color:var(--ink)}
 #research button:disabled{opacity:.55;cursor:default}
+.entry .badge{white-space:nowrap;flex:none;overflow-wrap:normal;line-height:1.4;font-family:inherit}
+.entry .inativo{background:#fff0d6;color:#885000}
+.posts .entry{gap:8px}
+.posts .entry form{display:flex;align-items:center;flex:none;margin:0;gap:4px}
+.posts .entry .action{flex:none;margin:0}
+.posts .entry button[value=trash]{color:#ad3636}
+.posts .entry button[value=trash]:hover{background:#ffe9e9}
+.posts .entry button.action:hover{color:var(--ink);background:#edf1f7}
+@media(max-width:760px){.posts .entry{flex-wrap:wrap}.posts .entry>div:first-child{flex-basis:100%}.posts .entry .badge{margin-right:auto}}

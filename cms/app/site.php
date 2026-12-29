@@ -43,7 +43,7 @@ if($track&&!$filtered&&$_SERVER['REQUEST_METHOD']==='GET'){
 if(!empty($options['ga'])){
  header("Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; img-src 'self' https://*.google-analytics.com https://*.googletagmanager.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
 }
-$file=$store.'/cache/'.hash('sha256',serialize([10,$track,$settings,$name,$base,$path])).'.html';
+$file=$store.'/cache/'.hash('sha256',serialize([11,$track,$settings,$name,$base,$path])).'.html';
 $showCampaigns=($item['kind']??'')==='artigo';
 if(!$filtered&&is_file($file)&&filemtime($file)>time()-600){
  if($showCampaigns)campaignOutput(file_get_contents($file),$item['id']);else readfile($file);

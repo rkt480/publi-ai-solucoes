@@ -203,6 +203,7 @@ if($page==='account'){
  echo '<h2>Alterar senha</h2>';form('password');field('Senha atual','old','password');field('Nova senha','password','password');submitForm('Alterar senha');
 }
 if($admin&&$page==='ai')aiPreferences();
+if($admin&&$page==='dataforseo')require ROOT.'/app/dataforseo.php';
 if($admin&&$page==='seo'){
  form('seo');
  field('Bing Webmaster Tools · token da meta tag','bing','text',$options['bing']??'');

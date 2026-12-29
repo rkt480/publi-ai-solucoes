@@ -1,14 +1,7 @@
 <?php
-$cfg=seoRead('dfs-profile')+['sector'=>'Inteligência artificial e automação comercial','audience'=>'Pequenas empresas, empresários, gestores comerciais','services'=>'CRM, automação de WhatsApp, agentes de IA, captação de clientes, marketing digital','goal'=>'leads','exclude'=>''];
-$ready=!empty($cfg['auth']);
-echo '<details '.(!$ready?'open':'').'><summary>Perfil do negócio e DataForSEO · '.($ready?'credenciais salvas':'configurar').'</summary>';
-form('dfs-profile');
-foreach(['sector'=>'Segmento','audience'=>'Clientes que você quer atrair','services'=>'Serviços e temas, separados por vírgulas','exclude'=>'Palavras a evitar'] as $k=>$label)field($label,$k,'text',$cfg[$k]);
-echo '<label>Objetivo<select name="goal"><option value="leads">Atrair potenciais clientes</option><option value="traffic" '.($cfg['goal']==='traffic'?'selected':'').'>Aumentar audiência</option></select></label>';
-echo '<p>Use as credenciais de API do DataForSEO. Deixe ambos os campos vazios para manter as credenciais salvas.</p>';
-field('Login da API','loginDfs');
-echo '<label>Senha da API<input name="passwordDfs" type="password" autocomplete="new-password"></label><label class="check"><input type="checkbox" name="removeDfs"> Remover credenciais</label>';
-submitForm('Salvar perfil sem pesquisar');echo '</details>';
+$cfg=radarProfile();
+$ready=!empty($cfg['auth'])&&!empty($cfg['sector']);
+unset($cfg['auth']);
 $search=seoRead('search-summary');
 $queries=[];
 if(($search['base']??'')===$base)foreach($search['queries']??[] as $r)$queries[implode(' ',termsOf($r['keys'][0]))]=$r;
@@ -39,7 +32,7 @@ echo '</select></label><p>A tarifa pode mudar. O histórico não gera novas cobr
 if($ready){
  echo '<label class="check"><input type="checkbox" name="confirmDfs" required> Autorizo esta consulta paga ao DataForSEO</label>';
  submitForm('Pesquisar agora');
-}else echo '<p>Salve as credenciais acima para liberar a pesquisa.</p></form>';
+}else echo '<p>Para liberar a pesquisa, configure a integração em <a href="?page=dataforseo">Administração → DataForSEO</a>.</p></form>';
 echo '</section>';
 $run=is_string($_GET['run']??null)?($_GET['run']??''):'';
 $history=q("SELECT slot,JSON_UNQUOTE(JSON_EXTRACT(payload,'$.seed')) term,JSON_UNQUOTE(JSON_EXTRACT(payload,'$.at')) moment FROM @seo WHERE slot LIKE 'dfs-run:%' ORDER BY slot DESC")->fetchAll();

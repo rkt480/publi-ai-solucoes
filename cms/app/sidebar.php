@@ -15,7 +15,7 @@ if($admin){
  $groups['Desempenho']['central']=['chart-column','Central de SEO'];
  $groups['Administração']['migration']=['globe','Migração de domínio'];
  $groups['Desempenho']['seo']=['search','SEO e Analytics'];
- $groups['Administração']=['ai'=>['sparkles','OpenAI'],'users'=>['users','Usuários'],'history'=>['history','Atividade'],'settings'=>['settings','Ajustes']]+$groups['Administração'];
+ $groups['Administração']=['ai'=>['sparkles','OpenAI'],'dataforseo'=>['chart-column','DataForSEO'],'users'=>['users','Usuários'],'history'=>['history','Atividade'],'settings'=>['settings','Ajustes']]+$groups['Administração'];
 }
 $pages=array_merge(...array_values($groups));
 if(!isset($pages[$page]))fail();
@@ -32,6 +32,7 @@ foreach($groups as $group=>$items){
 echo '</nav><footer><a href="?page=account">'.h($user['email']).'</a>';
 form('logout');echo '<button aria-label="Sair" title="Sair">'.icon('log-out').'</button></form></footer></aside>';
 $descriptions=[
+ 'dataforseo'=>'Configure a integração e o perfil usado nas pesquisas. Salvar não gera cobranças.',
  'keywords'=>'Descubra oportunidades para o seu segmento. As consultas são manuais e o diagnóstico fica salvo.',
  'growth'=>'Visitas, velocidade e oportunidades de melhoria.',
  'quality'=>'Compare publicações e identifique prioridades de revisão.',

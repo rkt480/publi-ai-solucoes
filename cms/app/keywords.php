@@ -1,8 +1,12 @@
 <?php
+function radarProfile(){
+ return seoRead('dfs-profile')+['sector'=>'Inteligência artificial e automação comercial','audience'=>'Pequenas empresas, empresários, gestores comerciais','services'=>'CRM, automação de WhatsApp, agentes de IA, captação de clientes, marketing digital','goal'=>'leads','exclude'=>''];
+}
 function radarReturn($message,$report=''){
  global $mount;
  $_SESSION['flash']=$message;
- header('Location: '.$mount.'/admin?page=keywords'.($report?'&run='.$report:''),true,303);exit;
+ $page=val('op')==='dfs-profile'?'dataforseo':'keywords';
+ header('Location: '.$mount.'/admin?page='.$page.($report?'&run='.$report:''),true,303);exit;
 }
 function radarPost(){
  $cfg=seoRead('dfs-profile');
@@ -14,7 +18,7 @@ function radarPost(){
    try{$cfg['auth']=aiSeal(val('loginDfs').':'.val('passwordDfs'),aiSecret(true));}
    catch(AiConfigIssue $e){radarReturn($e->getMessage());}
   }
-  seoWrite('dfs-profile',$cfg);audit('Perfil de pesquisa atualizado');radarReturn('Perfil salvo. Nenhuma pesquisa foi cobrada.');
+  seoWrite('dfs-profile',$cfg);audit('Perfil de pesquisa atualizado');radarReturn('Configurações salvas. Nenhuma pesquisa foi cobrada.');
  }
  if(!isset($_SESSION['dfsNonce'])||!hash_equals($_SESSION['dfsNonce'],val('nonce')))radarReturn('Pedido já enviado ou expirado. Abra o histórico antes de repetir.');
  unset($_SESSION['dfsNonce']);

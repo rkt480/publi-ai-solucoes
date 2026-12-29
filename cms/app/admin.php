@@ -79,6 +79,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  q("INSERT INTO @users(id,email,password,role) VALUES(1,?,?,'Administrador')",$email,passwordNew());audit('Instalação');go();
  }
  if(!$user)fail();
+ if($op==='guide')require ROOT.'/app/guide.php';
  if($write&&in_array($op,['draft','forget'],true))draftAction();
  if($write&&$op==='review')editorReview();
  if($write&&$op==='ideas')aiGenerate(false,true);
@@ -132,6 +133,8 @@ if(!$user){
  exit;
 }
 require ROOT.'/app/sidebar.php';
+$greeting=(int)date('G')<12?'Bom dia':((int)date('G')<18?'Boa tarde':'Boa noite');
+echo '<div id="guide" style="--guide-bottom:'.($writing?'98px':'22px').'" data-greeting="'.h($greeting).'" data-admin="'.(int)$admin.'" data-screen="'.h($page).'" data-user="'.(int)$uid.'" data-base="'.h($mount).'"></div><script defer src="'.h($mount).'/assets/guide.js"></script>';
 if($admin&&!$growthReady)echo '<p role="alert">Para ativar versões e métricas, importe cms/database/migrations/004.sql com o prefixo do banco. O restante do painel segue disponível.</p>';
 if($page==='growth'&&!$growthReady)exit;
 if(in_array($page,['growth','quality','ideas'],true))require ROOT.'/app/growth.php';

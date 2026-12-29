@@ -100,3 +100,9 @@ Em Pautas com IA, a consulta manual envia até 60 títulos publicados ao modelo 
 Em Painel e relatórios, os períodos de 7, 28 e 90 dias incluem hoje. O CSV registra publicações atuais e visualizações locais. A velocidade agrega amostras por dia e página sem identificador de visitante. Os percentis são aproximados, com intervalos de 100 ms para LCP, 20 ms para INP, 50 ms para TTFB e 0,01 para CLS. Inclua a medição na descrição de privacidade do site. Os dados locais não equivalem aos dados do Chrome UX Report. A seção Google é independente do período local e mostra a última consulta manual de Principais buscas na Central de SEO. O painel recomenda revisar consultas com pelo menos 50 impressões e CTR abaixo de 2%, ou posição média entre 10 e 20.
 
 Para recompilar o monitor dentro de cms, use ./node_modules/.bin/esbuild resources/speed.js --bundle --minify --outfile=../blog/assets/speed.js após npm ci.
+
+## Assistente do painel
+
+O balão abre por clique após o login. Pergunte sobre a tela atual, artigos publicados, rascunhos, agenda, acessos, campanhas e SEO. As respostas usam regras e consultas fixas, limitadas pelo perfil. O chat não altera dados nem chama a OpenAI. Dados do CRM não são consultados. Os períodos de visitas usam os dados locais disponíveis desde a ativação das métricas. O histórico fica no sessionStorage da aba, com até oito conversas e vinte perguntas por conversa, e é limpo ao sair pelo botão do painel.
+
+O microfone usa reconhecimento de fala do navegador em português brasileiro, que pode depender de processamento externo do próprio navegador. O CMS recebe apenas o texto após envio. Não há upload nem reprodução de mensagens de voz. Para recompilar dentro de cms, use ./node_modules/.bin/esbuild resources/guide.js --bundle --minify --outfile=../blog/assets/guide.js.

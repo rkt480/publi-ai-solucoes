@@ -20,11 +20,19 @@ function editVersion($id,$version){
 }
 function draftSlot($id,$plan){
  global $uid,$admin;
- if(!$id&&$admin&&preg_match('/^[a-f0-9]{64}$/D',$plan))return "draft:$uid:plan:$plan";
+ if(!$id&&$admin&&preg_match('/^[a-f0-9]{64}(?::(?:main|[0-9]{1,8}))?$/D',$plan))return "draft:$uid:plan:$plan";
  return "draft:$uid:$id";
 }
 function editorHistory($id,$plan=''){
  $draft=seoRead(draftSlot($id,$plan));
+ if(!$draft&&$plan&&str_contains($plan,':')){
+  [$legacyKey,$index]=explode(':',$plan);
+  $legacy=seoRead('plan:'.$legacyKey);
+  if(!isset($legacy['post'])&&(string)($legacy['choice']??'main')===$index){
+   q('UPDATE IGNORE @seo SET slot=? WHERE slot=?',draftSlot($id,$plan),draftSlot($id,$legacyKey));
+   $draft=seoRead(draftSlot($id,$plan));
+  }
+ }
  echo '<div id="draftInfo" role="status">Cópia automática privada · arquivos de capa exigem salvamento manual.</div>';
  if($draft){
   echo '<details open><summary>Cópia automática de '.h($draft['time']).'</summary><button type="button" id="resumeDraft" data-draft="'.h(json_encode($draft['fields'])).'">Recuperar no editor</button> <button type="button" id="forgetDraft">Descartar cópia</button></details>';

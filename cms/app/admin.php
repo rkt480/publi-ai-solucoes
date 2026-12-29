@@ -122,7 +122,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  audit($op);go();
  }
 }
-echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=6"><script defer src="'.h($mount).'/assets/panel.js?v=8"></script>';
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=7"><script defer src="'.h($mount).'/assets/panel.js?v=8"></script>';
 if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=7"></script>';
 echo '</head><body>';
 if(!$user){
@@ -161,13 +161,17 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  if(!$id&&$admin&&is_string($_GET['plan']??null)){
   require_once ROOT.'/app/keywords.php';
   $editorPlan=planRead($_GET['plan']);
-  if(isset($editorPlan['post'])){echo '<a href="?edit='.(int)$editorPlan['post'].'">Abrir artigo já vinculado</a>';exit;}
+  $token=$_GET['idea']??(string)($editorPlan['choice']??'main');
+  if(!is_string($token))fail();
+  $editorPlan['originalChoice']=$editorPlan['choice']??'main';
+  $editorPlan['choice']=planTarget($editorPlan,$token);
+  $planRef=$_GET['plan'].':'.$token;
   $p['title']=$editorPlan['ideas'][$editorPlan['choice']??-1]['title']??$editorPlan['item']['word'];
   echo '<p><a href="?page=keywords&bank=1#plan-'.h($_GET['plan']).'">← Banco de pautas</a></p>';
  }
  form('save');
- if($editorPlan)field('','plan','hidden',$_GET['plan']);
- editorHistory($id,$editorPlan?$_GET['plan']:'');
+ if($editorPlan)field('','plan','hidden',$planRef);
+ editorHistory($id,$planRef??'');
  if($revision)field('','restore','hidden',(int)$_GET['version']);
  field('','id','hidden',$id);aiPanel($editorPlan?planBrief($editorPlan):'');echo '<h2>Publicação</h2><div class="pair">';
  foreach(['kind'=>($publish?['artigo','pagina','banner']:['artigo']),'status'=>($publish?['rascunho','publicado','agendado','encerrado','inativo']:['rascunho'])] as $k=>$opts){
@@ -206,7 +210,7 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  }
  echo '</div></details>';
  require ROOT.'/app/fields.php';
- echo '<details open><summary>Revisão antes de publicar</summary><button type="button" id="reviewLocal">Comparar e sugerir links</button><div id="localResult" role="status"></div></details>';
+ echo '<details open><summary>Revisão antes de publicar</summary><button type="button" id="reviewLocal">Verificar canibalização e sugerir links</button><div id="localResult" role="status"></div></details>';
  echo '<div class="save"><a href="?page=posts">Cancelar</a><button id="save">Salvar</button></div></form>';exit;
 }
 if(in_array($page,['posts','metrics','schedule']))require ROOT.'/app/library.php';

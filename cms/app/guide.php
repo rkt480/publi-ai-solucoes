@@ -39,7 +39,7 @@ if(preg_match('/\b(este|nesse|neste) mes\b/',$ask))$days=(int)date('j');
 $from=date('Y-m-d',strtotime('-'.($days-1).' days'));
 $help=[
  'dataforseo'=>'Em Administração → DataForSEO, salve o login e a senha da API e revise o perfil do negócio. Nunca envie credenciais pelo chat.',
- 'keywords'=>'Em Desempenho → Palavras-chave, marque até 12 temas ou digite um por linha. Confira o custo total antes de autorizar uma consulta por tema. As sugestões vêm do perfil, conteúdos publicados e buscas importadas do Search Console. Abrir o histórico não gera custo. Use Salvar para depois ou Gerar pautas com IA (OpenAI paga). Para mudar o foco, use Gerar 3 novas pautas com IA e informe a abordagem desejada. No Banco de pautas, selecione uma proposta e clique em Criar artigo.',
+ 'keywords'=>'Em Desempenho → Palavras-chave, marque até 12 temas ou digite um por linha. Confira o custo total antes de autorizar uma consulta por tema. As sugestões vêm do perfil, conteúdos publicados e buscas importadas do Search Console. Abrir o histórico não gera custo. Use Salvar para depois ou Gerar pautas com IA (OpenAI paga). Para mudar o foco, use Gerar 3 novas pautas com IA e informe a abordagem desejada. No Banco de pautas, escolha uma proposta para criar o artigo. Depois, abra uma abordagem ainda não usada e clique em Criar artigo complementar. Confira o risco de canibalização na ficha e na revisão do editor.',
  'posts'=>'Conteúdos reúne artigos, páginas e banners da capa. Busque pelo título ou endereço e escolha um estado no filtro. O lápis abre o editor quando seu perfil permite.',
  'write'=>'Em Criar conteúdo, informe título e endereço curto. Escreva no editor ou use o assistente de conteúdo. Revise o SEO, selecione a situação e salve. A cópia automática não publica nem guarda o arquivo da capa.',
  'schedule'=>'Escolha Agendado no editor, defina o início em Botão e período de publicação e salve. O cron publica depois desse horário. Se houver atraso, confira o cron da Hostinger.',
@@ -60,9 +60,9 @@ $help=[
 $matches=fn($re)=>preg_match('~\b('.$re.')\b~',$ask);
 $intent='';
 foreach([
- 'dataforseo'=>'dataforseo','keywords'=>'pautas?|ideias|pesquisar palavras|volume de buscas','migration'=>'migr\w*|dominio|dns','banners'=>'banners?|anuncios?|publicidade|ctr dos banners','schedule'=>'agenda\w*|programad\w*|cron|atrasad\w*',
+ 'dataforseo'=>'dataforseo','keywords'=>'canibal\w*|pautas?|ideias|pesquisar palavras|volume de buscas','migration'=>'migr\w*|dominio|dns','banners'=>'banners?|anuncios?|publicidade|ctr dos banners','schedule'=>'agenda\w*|programad\w*|cron|atrasad\w*',
  'account'=>'senha|minha conta|meu perfil','users'=>'usuarios?|equipe|perfis','history'=>'atividade\w*|historico de acesso',
- 'ai'=>'openai|chave|api|modelo','quality'=>'plagio|origina\w*|canibal\w*|duplicad\w*|auditoria',
+ 'ai'=>'openai|chave|api|modelo','quality'=>'plagio|origina\w*|duplicad\w*|auditoria',
  'seo'=>'redirecion\w*|301|analytics|ga4|bing','central'=>'seo|google|index\w*|sitemap|404|links? quebrados?|discover|schema',
  'growth'=>'velocidade|lcp|inp|cls|ttfb|desempenho|relatorios?|resum\w*|numeros?|visitas?|acessos?|trafego',
  'metrics'=>'mais lid\w*|ranking|visualiz\w*|populares?','write'=>'escrever|editor|publicar|criar|capa|versoes|recuperar|rascunho automatico',

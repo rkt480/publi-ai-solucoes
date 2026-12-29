@@ -136,3 +136,6 @@ summary::marker{color:#687793}
 .posts .entry button[value=trash]:hover{background:#ffe9e9}
 .posts .entry button.action:hover{color:var(--ink);background:#edf1f7}
 @media(max-width:760px){.posts .entry{flex-wrap:wrap}.posts .entry>div:first-child{flex-basis:100%}.posts .entry .badge{margin-right:auto}}
+.overlap-check{margin:14px 0;padding:12px 16px;border-left:3px solid #5879a0;background:#f4f7fb;border-radius:6px;font-size:14px}
+.overlap-check p{margin:6px 0}
+.overlap-check a{text-decoration:underline}

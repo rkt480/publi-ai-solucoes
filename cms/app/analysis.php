@@ -75,11 +75,13 @@ function compareEditorial($rows){
 function editorReview(){
  $text=val('text');$title=val('heading');$focus=val('focus');
  $hashes=fingerprints($text);$topics=keywordSet($title.' '.$focus);
- $tips=[];$links=[];$key=implode(' ',termsOf($focus));
+ $tips=[];$links=[];
  foreach(publishedSeo() as $row){
   if($row['id']==(int)val('id')||!$row['indexable'])continue;
   $other=$row['info']['focus']??'';
-  if($key&&$key===implode(' ',termsOf($other)))$tips[]='Termo principal já usado em '.$row['title'];
+  $candidate=['status'=>'publicado','focusTerms'=>planTerms($other),'headline'=>planTerms($row['title']),'context'=>planTerms($row['title'].' '.$row['summary'])];
+  $risk=planRisk($focus,$title,'',[$row['id']=>$candidate]);
+  if($risk)$tips[]='Canibalização · '.($risk[0][0]===2?'risco alto':'revisar intenção').' em “'.$row['title'].'”. '.$risk[0][2];
   $set=fingerprints($row['body']);
   $percent=round(100*count(array_intersect_key($hashes,$set))/max(1,min(count($hashes),count($set))));
   if($percent>=25)$tips[]=$percent.'% de sobreposição com '.$row['title'];

@@ -37,7 +37,7 @@ function planPost(){
  $url=$mount.'/admin?page=keywords&bank=1#plan-'.$key;
  q('START TRANSACTION');
  $plan=planRead($key,true);
- if(!empty($plan['post']))$url=$mount.'/admin?edit='.(int)$plan['post'];
+ if(!empty($plan['post'])&&$action!=='generate')$url=$mount.'/admin?edit='.(int)$plan['post'];
  elseif($action==='generate'){
   $expected=count($plan['ideas']);
   if((int)val('previous')!==$expected)fail('Esta ficha mudou. Atualize a página para ver as pautas salvas.',409);
@@ -80,6 +80,14 @@ function planInput($plan){
  $data['acervo']=q("SELECT id,title FROM @posts WHERE kind='artigo' AND status='publicado' ORDER BY starts DESC LIMIT 60")->fetchAll();
  $data['abordagensAnteriores']=array_slice(array_column($plan['ideas'],'title'),-30);
  $data['orientacaoEditorial']=$plan['direction']??'';
+ $data['artigosDoTema']=[];
+ $published=[];
+ foreach(planPosts($plan) as $post){
+  if($post['status']==='lixeira')continue;
+  $data['artigosDoTema'][]=$post['title'];
+  if($post['status']==='publicado')$published[]=['id'=>$post['id'],'title'=>$post['title']];
+ }
+ $data['acervo']=array_slice(array_values(array_column(array_merge($published,$data['acervo']),null,'id')),0,60);
  $data['outrasPautas']=[];
  foreach(q("SELECT payload FROM @seo WHERE slot LIKE 'plan:%' ORDER BY slot LIMIT 60") as $r){
   $other=json_decode($r['payload'],true);
@@ -104,7 +112,7 @@ function planResult($text,$data){
  q('START TRANSACTION');
  $plan=planRead($key,true);
  $normalize=fn($title)=>implode(' ',termsOf($title));
- $seen=array_fill_keys(array_map($normalize,array_column($plan['ideas'],'title')),true);
+ $seen=array_fill_keys(array_map($normalize,array_merge(array_column($plan['ideas'],'title'),$data['artigosDoTema']??[])),true);
  foreach($ideas as $proposal){
   $title=$normalize($proposal['title']);
   if($title===''||isset($seen[$title])){
@@ -133,5 +141,82 @@ function planBrief($plan){
   $text.="\nTítulo: ".$idea['title']."\nIntenção: ".$idea['intent']."\nOportunidade: ".$idea['gap']."\nSecundárias: ".implode(', ',$idea['secondary'])."\n".implode("\n",$idea['outline']);
   foreach(planLinks($idea) as $link)$text.="\nReferência interna: ".$link['title'];
  }
+ $existing=array_column(planPosts($plan),'title');
+ if($existing)$text.="\nEscreva um artigo complementar com intenção própria. Evite repetir os assuntos destes artigos: ".implode(' | ',$existing);
  return $text;
+}
+
+function planArticles($plan){
+ $links=$plan['related']??[];
+ if(isset($plan['post']))$links[$plan['originalChoice']??$plan['choice']??'main']=(int)$plan['post'];
+ return $links;
+}
+function planTarget($plan,$token){
+ if($token==='main'){
+  if(isset($plan['post']))fail('O artigo principal já foi criado. Escolha outra abordagem no banco de pautas.',409);
+  return null;
+ }
+ if(!preg_match('/^(0|[1-9][0-9]{0,7})$/D',$token)||!isset($plan['ideas'][$token]))fail('Pauta inválida.',422);
+ if(isset(planArticles($plan)[$token]))fail('Esta abordagem já tem um artigo. Abra o banco de pautas.',409);
+ return (int)$token;
+}
+function planAttach(&$plan,$token,$id){
+ $index=planTarget($plan,$token);
+ if(isset($plan['post']))$plan['related'][$index]=(int)$id;
+ else{
+  $plan['post']=(int)$id;
+  if($index===null)unset($plan['choice']);
+  else $plan['choice']=$index;
+ }
+}
+function planPosts($plan){
+ $ids=array_values(planArticles($plan));
+ if(!$ids)return [];
+ $marks=implode(',',array_fill(0,count($ids),'?'));
+ return q("SELECT id,title,slug,status FROM @posts WHERE id IN ($marks) ORDER BY id",...$ids)->fetchAll();
+}
+
+function planTerms($text){
+ $words=array_values(keywordSet($text));
+ sort($words);
+ return $words;
+}
+function planRisk($word,$title,$intent,$catalog,$skip=0){
+ $topic=planTerms($word);$headline=planTerms($title);
+ $angle=array_diff($headline,$topic);
+ $purpose=array_diff(planTerms($intent),$topic);
+ $hits=[];
+ foreach($catalog as $id=>$other){
+  if($id==$skip||!in_array($other['status'],['publicado','agendado','rascunho'],true))continue;
+  $same=$topic&&$topic===$other['focusTerms'];
+  $similar=$topic&&count($topic)>=2&&relatedScore($topic,$other['focusTerms'])>=.65;
+  $inTitle=$topic&&!array_diff($topic,$other['headline']);
+  $equal=$headline&&$headline===$other['headline'];
+  if(!$same&&!$similar&&!$inTitle&&!$equal)continue;
+  $overlap=array_diff($other['headline'],$topic);
+  $shared=array_intersect($angle,$overlap);
+  $strong=$shared&&relatedScore($angle,$overlap)>=.5;
+  $purposeMatch=array_intersect($purpose,$other['context']);
+  $level=($equal||$strong)?2:1;
+  $reason=$equal?'Praticamente o mesmo título':($same?'Mesma palavra-chave principal':($similar?'Palavras-chave semelhantes':'Tema presente no título'));
+  if($shared)$reason.=' · foco em comum: '.implode(', ',array_slice($shared,0,4));
+  if(count($purposeMatch)>=2){
+   $reason.=' · termos da intenção no conteúdo: '.implode(', ',array_slice($purposeMatch,0,4));
+   if($shared)$level=2;
+  }
+  $hits[]=[$level,$id,$reason];
+ }
+ usort($hits,fn($a,$b)=>$b[0]<=>$a[0]);
+ return $hits;
+}
+function planWarning($word,$title,$intent,$catalog,$skip=0){
+ $hits=planRisk($word,$title,$intent,$catalog,$skip);
+ $high=($hits[0][0]??0)===2;
+ echo '<div class="overlap-check"><b>Canibalização · '.(!$hits?'sem coincidência detectada':($high?'risco alto':'revisar intenção')).'</b>';
+ foreach(array_slice($hits,0,3) as [,$id,$why]){
+  $p=$catalog[$id];
+  echo '<p><a href="?edit='.(int)$id.'">'.h($p['title']).'</a> ('.h($p['status']).')<br>'.h($why).'</p>';
+ }
+ if($hits)echo '<p>'.($high?'Se a pergunta já foi respondida, atualize o conteúdo existente.':'Escolha uma pergunta diferente e uma palavra-chave mais específica para o artigo complementar.').'</p>';
+ echo '</div>';
 }

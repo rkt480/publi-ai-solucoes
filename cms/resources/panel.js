@@ -55,3 +55,27 @@ if(place){
  place.onchange=scope.onchange=render
  render()
 }
+const ideas=document.querySelector('#ideas')
+if(ideas){
+ const request=ideas.previousElementSibling
+ request.onsubmit=async event=>{
+  event.preventDefault()
+  const button=request.querySelector('button')
+  button.disabled=true;ideas.textContent='Preparando pautas…'
+  try{
+   const res=await fetch(location.pathname,{method:'POST',body:new FormData(request)})
+   const raw=await res.text()
+   if(!res.ok)throw Error(raw.length<220?raw:'Confira o acesso à API.')
+   const data=JSON.parse(raw)
+   ideas.textContent=''
+   for(const text of data.ideas){
+    const row=document.createElement('section'),link=document.createElement('a')
+    row.className='entry';row.textContent=text
+    link.className='btn';link.textContent='Usar pauta'
+    link.href='?new&pauta='+encodeURIComponent(text)
+    row.append(link);ideas.append(row)
+   }
+  }catch(e){ideas.textContent=e.message}
+  finally{button.disabled=false}
+ }
+}

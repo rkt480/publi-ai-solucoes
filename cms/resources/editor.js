@@ -1,3 +1,4 @@
+import {workspace} from './workspace.js'
 import {assistant} from './assistant.js'
 import {Editor} from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -15,6 +16,7 @@ if(input){
  const editor=new Editor({element:area,extensions:[StarterKit.configure({heading:{levels:[2,3]},link:false,underline:false,horizontalRule:false}),CustomLink.configure({openOnClick:false,autolink:false,HTMLAttributes:{target:null,rel:null}}),Image,TableKit],content:input.value,onUpdate:({editor})=>{input.value=editor.getHTML();analyze()}})
  input.hidden=true
  assistant(editor,form)
+ workspace(editor,form)
  function button(label,action){
   const b=document.createElement('button')
   b.type='button';b.textContent=label;b.onclick=action;bar.append(b)

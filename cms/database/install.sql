@@ -73,3 +73,14 @@ CREATE TABLE IF NOT EXISTS cms_banners (
  clicks BIGINT UNSIGNED NOT NULL DEFAULT 0,
  INDEX availability(enabled,starts,ends)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS cms_versions (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ post_id INT NOT NULL, actor INT NOT NULL, saved DATETIME NOT NULL,
+ content MEDIUMTEXT NOT NULL, INDEX history(post_id,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS cms_performance (
+ day DATE NOT NULL, post_id INT NOT NULL, metric VARCHAR(8) NOT NULL,
+ bucket INT NOT NULL, hits BIGINT UNSIGNED DEFAULT 1,
+ PRIMARY KEY(day,post_id,metric,bucket)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

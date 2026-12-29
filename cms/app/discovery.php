@@ -19,7 +19,7 @@ function authorInfo($author){
 function publishedSeo(){
  global $base,$options;
  $join=seoInstalled();
- $sql="SELECT p.id,p.kind,p.title,p.slug,p.body,p.url,p.starts,p.summary,m.path,".($join?'s.payload':'NULL AS payload')." FROM @posts p LEFT JOIN @media m ON m.id=p.media ".($join?"LEFT JOIN @seo s ON s.slot=CONCAT('post:',p.id) ":'')."WHERE p.status='publicado' AND p.kind!='banner'";
+ $sql="SELECT p.id,p.kind,p.title,p.slug,p.body,p.url,p.starts,p.summary,m.path,m.alt,".($join?'s.payload':'NULL AS payload')." FROM @posts p LEFT JOIN @media m ON m.id=p.media ".($join?"LEFT JOIN @seo s ON s.slot=CONCAT('post:',p.id) ":'')."WHERE p.status='publicado' AND p.kind!='banner'";
  foreach(q($sql) as $row){
   $data=json_decode($row['payload']??'{}',true)?:[];
   $loc=$base.'/p/'.$row['slug'];

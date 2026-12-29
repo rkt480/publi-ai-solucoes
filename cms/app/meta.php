@@ -36,6 +36,8 @@ if(!empty($options['ga'])){
  $meta.='<script defer data-id="'.h($options['ga']).'" src="'.h($mount).'/assets/analytics.js"></script>';
 }
 if($filtered&&(!$archive||isset($_GET['busca'])))$meta=str_replace('content="index,follow"','content="noindex,follow"',$meta);
+if($track&&!$filtered)$meta.='<script defer src="'.h($mount).'/assets/speed.js" data-post="'.(int)($item['id']??0).'" data-url="'.h($mount).'/vitals"></script>';
+if($item&&empty($s['noindex'])&&$image)$meta=str_replace('content="index,follow"','content="index,follow,max-image-preview:large"',$meta);
 function articleContent($body,$s){
  if(!empty($s['answer']))echo '<p><strong>'.h($s['answer']).'</strong></p>';
  if(!empty($s['toc'])){

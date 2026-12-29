@@ -33,6 +33,10 @@ q('START TRANSACTION');
 $p=$id?q('SELECT * FROM @posts WHERE id=? FOR UPDATE',$id)->fetch():[];
 if($id&&(!$p||(!$publish&&($p['author']!=$uid||$p['status']!='rascunho'))))fail();
 $media=$p['media']??null;
+if($id&&$growthReady){
+ keepVersion($p,seoRead('post:'.$id));
+ if(val('restore'))$media=editVersion($id,(int)val('restore'))['post']['media']??null;
+}
 require ROOT.'/app/upload.php';
 [$newMedia]=uploadImage();
 $media=$newMedia??$media;
@@ -40,4 +44,5 @@ $args=[$media,$kind,val('title'),val('slug'),val('summary'),$body,val('cta'),$ur
 q(($id?'UPDATE @posts':'INSERT INTO @posts').' SET media=?,kind=?,title=?,slug=?,summary=?,body=?,cta=?,url=?,status=?,starts=?,ends=?'.($id?' WHERE id=?':',author=?'),...$args);
 $postId=$id?:q('SELECT LAST_INSERT_ID()')->fetchColumn();
 if(isset($_POST['seoTitle']))seoWrite('post:'.$postId,seoInput());
+q('DELETE FROM @seo WHERE slot=?',"draft:$uid:$id");
 refreshSite();q('COMMIT');

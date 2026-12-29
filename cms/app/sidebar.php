@@ -7,7 +7,10 @@ $groups=['Publicação'=>['posts'=>['file-text','Conteúdos'],'schedule'=>['cale
 'Administração'=>['account'=>['user-round','Minha conta']]];
 if($write)$groups['Publicação']['write']=['square-pen','Criar conteúdo'];
 if($publish)$groups['Publicação']['banners']=['image','Banners'];
+if($write)$groups['Publicação']['ideas']=['sparkles','Pautas com IA'];
 if($admin){
+ $groups['Desempenho']['growth']=['chart-column','Painel e relatórios'];
+ $groups['Desempenho']['quality']=['search','Auditoria editorial'];
  $groups['Desempenho']['central']=['chart-column','Central de SEO'];
  $groups['Administração']['migration']=['globe','Migração de domínio'];
  $groups['Desempenho']['seo']=['search','SEO e Analytics'];
@@ -28,6 +31,9 @@ foreach($groups as $group=>$items){
 echo '</nav><footer><a href="?page=account">'.h($user['email']).'</a>';
 form('logout');echo '<button aria-label="Sair" title="Sair">'.icon('log-out').'</button></form></footer></aside>';
 $descriptions=[
+ 'growth'=>'Visitas, velocidade e oportunidades de melhoria.',
+ 'quality'=>'Compare publicações e identifique prioridades de revisão.',
+ 'ideas'=>'Descubra temas que complementam o acervo do blog.',
  'banners'=>'Gerencie anúncios dentro dos artigos e acompanhe o desempenho de cada campanha.',
  'posts'=>'Encontre e organize os artigos, páginas e banners do blog.',
  'schedule'=>'Confira os próximos conteúdos em ordem de publicação.',

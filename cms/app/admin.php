@@ -1,5 +1,7 @@
 <?php
 require ROOT.'/app/ai.php';
+require ROOT.'/app/versions.php';
+require ROOT.'/app/analysis.php';
 require ROOT.'/app/campaigns.php';
 header('Cache-Control: private, no-store');
 ini_set('session.use_strict_mode','1');
@@ -46,6 +48,9 @@ if($user&&!seoInstalled()){
  try{q(str_replace('cms_seo','@seo',file_get_contents(ROOT.'/database/migrations/002.sql')));}
  catch(PDOException $e){fail('Importe cms/database/migrations/002.sql no phpMyAdmin com o prefixo da instalação.',503);}
 }
+if($admin&&empty(seoRead('growth')['ready']))installGrowth();
+$growthReady=!empty(seoRead('growth')['ready']);
+if($growthReady&&$admin&&($_GET['page']??'')==='growth'&&isset($_GET['download']))require ROOT.'/app/export.php';
 if($_SERVER['REQUEST_METHOD']==='POST'){
  if(!hash_equals($csrf,val('csrf')))fail('Sessão expirada. Reabra o painel.');
  $op=val('op');$email=strtolower(val('email'));
@@ -74,6 +79,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  q("INSERT INTO @users(id,email,password,role) VALUES(1,?,?,'Administrador')",$email,passwordNew());audit('Instalação');go();
  }
  if(!$user)fail();
+ if($write&&in_array($op,['draft','forget'],true))draftAction();
+ if($write&&$op==='review')editorReview();
+ if($write&&$op==='ideas')aiGenerate(false,true);
  if($admin&&in_array($op,['person','discovery'],true)){
   require ROOT.'/app/central.php';centralSave();
  }
@@ -109,8 +117,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  audit($op);go();
  }
 }
-echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=2"><script defer src="'.h($mount).'/assets/panel.js?v=2"></script>';
-if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=5"></script>';
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=2"><script defer src="'.h($mount).'/assets/panel.js?v=3"></script>';
+if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=6"></script>';
 echo '</head><body>';
 if(!$user){
  echo '<article class="login"><div class="brand">Publi <span>AI</span></div><small>Gestão de conteúdo</small><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
@@ -124,6 +132,9 @@ if(!$user){
  exit;
 }
 require ROOT.'/app/sidebar.php';
+if($admin&&!$growthReady)echo '<p role="alert">Para ativar versões e métricas, importe cms/database/migrations/004.sql com o prefixo do banco. O restante do painel segue disponível.</p>';
+if($page==='growth'&&!$growthReady)exit;
+if(in_array($page,['growth','quality','ideas'],true))require ROOT.'/app/growth.php';
 if($admin&&$page==='central'){require ROOT.'/app/central.php';centralPanel();}
 if($admin&&$page==='migration'){require ROOT.'/app/migration.php';migrationPanel();}
 if($publish&&$page==='banners')require ROOT.'/app/banner-panel.php';
@@ -131,7 +142,15 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  $id=(int)($_GET['edit']??0);
  $p=$id?q('SELECT * FROM @posts WHERE id=?',$id)->fetch():[];
  if($id&&(!$p||(!$publish&&($p['author']!=$uid||$p['status']!=='rascunho'))))fail();
+ $revision=null;
+ if($growthReady&&$id&&isset($_GET['version'])){
+  $revision=editVersion($id,(int)$_GET['version']);
+  $p=array_replace($p,array_intersect_key($revision['post'],array_flip(['title','slug','body','url','summary','cta','media'])));
+  echo '<p class="success">Versão anterior em revisão. Ao salvar, o estado e as datas escolhidos abaixo serão usados.</p>';
+ }
  form('save');
+ editorHistory($id);
+ if($revision)field('','restore','hidden',(int)$_GET['version']);
  field('','id','hidden',$id);aiPanel();echo '<h2>Publicação</h2><div class="pair">';
  foreach(['kind'=>($publish?['artigo','pagina','banner']:['artigo']),'status'=>($publish?['rascunho','publicado','agendado','encerrado']:['rascunho'])] as $k=>$opts){
  echo '<label>'.($k==='kind'?'Tipo':'Situação').'<select name="'.$k.'">';
@@ -169,6 +188,7 @@ if($write&&(isset($_GET['edit'])||isset($_GET['new']))){
  }
  echo '</div></details>';
  require ROOT.'/app/fields.php';
+ echo '<details open><summary>Revisão antes de publicar</summary><button type="button" id="reviewLocal">Comparar e sugerir links</button><div id="localResult" role="status"></div></details>';
  echo '<div class="save"><a href="?page=posts">Cancelar</a><button id="save">Salvar</button></div></form>';exit;
 }
 if(in_array($page,['posts','metrics','schedule']))require ROOT.'/app/library.php';

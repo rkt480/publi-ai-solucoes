@@ -1,5 +1,7 @@
 <?php
 require ROOT.'/app/campaigns.php';
+$track=!empty(seoRead('growth')['ready']);
+if($track&&$path==='/vitals'){require ROOT.'/app/performance.php';recordMetric();}
 if($path==='/campaign-event')campaignEvent();
 if($_SERVER['REQUEST_METHOD']!=='GET'&&$_SERVER['REQUEST_METHOD']!=='HEAD')fail('Método inválido',405);
 if($path==='/robots.txt')robotsText();
@@ -35,7 +37,10 @@ $filtered=!$item&&($archive||isset($_GET['categoria'])||isset($_GET['busca']));
 $topic=$archive['topic']??($filtered?(string)($_GET['categoria']??''):'');
 $term=$filtered?trim((string)($_GET['busca']??'')):'';
 if(strlen($term)>240)fail('Reduza a pesquisa.',422);
-$file=$store.'/cache/'.hash('sha256',serialize([6,$settings,$name,$base,$path])).'.html';
+if($track&&!$filtered&&$_SERVER['REQUEST_METHOD']==='GET'){
+ q("INSERT INTO @performance(day,post_id,metric,bucket) VALUES(?,?,'views',0) ON DUPLICATE KEY UPDATE hits=hits+1",date('Y-m-d'),$item['id']??0);
+}
+$file=$store.'/cache/'.hash('sha256',serialize([7,$track,$settings,$name,$base,$path])).'.html';
 $showCampaigns=($item['kind']??'')==='artigo';
 if(!$filtered&&is_file($file)&&filemtime($file)>time()-600){
  if($showCampaigns)campaignOutput(file_get_contents($file),$item['id']);else readfile($file);

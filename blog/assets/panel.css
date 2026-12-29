@@ -106,3 +106,9 @@ summary::marker{color:#687793}
 .campaign p{color:var(--muted);font-size:13px}
 .campaign button{background:white;border:1px solid var(--line);color:var(--ink)}
 #targets{max-height:260px;overflow:auto;background:white;border-radius:12px;padding:4px 16px;margin-bottom:22px}
+
+#ideas .entry{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:20px}
+#ideas .entry .btn{white-space:nowrap;justify-self:start;margin:0}
+@media(max-width:760px){
+ #ideas .entry{grid-template-columns:minmax(0,1fr);gap:12px}
+}

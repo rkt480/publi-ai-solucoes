@@ -16,26 +16,34 @@ foreach(q("SELECT payload FROM @seo WHERE slot LIKE 'gsc:%' ORDER BY slot DESC L
  foreach($snapshot['queries'] as $qrow)$previous[implode(' ',termsOf($qrow['keys'][0]))]=$qrow;
  $lastDate=$snapshot['at'];break;
 }
-$seeds=array_map('trim',explode(',',$cfg['services']));
-foreach(publishedSeo() as $r)if(!empty($r['info']['focus']))$seeds[]=$r['info']['focus'];
-foreach($queries as $r)$seeds[]=$r['keys'][0];
-$segments=array_filter(array_map('trim',explode(',',$cfg['audience'])));
-$audience=reset($segments);
-if($audience)foreach(array_slice($seeds,0,3) as $service)if($service)$seeds[]=$service.' para '.$audience;
-$seeds=array_unique(array_filter($seeds));
-echo '<h2>Por onde começar</h2><p>Escolha um tema do seu perfil ou do acervo. Estes pontos de partida ainda não foram validados por volume.</p>';
-foreach(array_slice($seeds,0,12) as $seed)echo '<a class="btn" href="?page=keywords&seed='.rawurlencode($seed).'#research">'.h($seed).'</a>';
-echo '<section id="research"><h2>Nova pesquisa · Brasil / Português</h2>';
+$services=array_values(array_filter(array_map('trim',explode(',',$cfg['services']))));
+$groups=['Serviços do perfil'=>$services,'Palavras-chave de conteúdos publicados'=>[],'Buscas do Search Console'=>[],'Serviço + público do perfil'=>[]];
+foreach(publishedSeo() as $r)if(!empty($r['info']['focus']))$groups['Palavras-chave de conteúdos publicados'][]=$r['info']['focus'];
+foreach($queries as $r)$groups['Buscas do Search Console'][]=$r['keys'][0];
+$audience=trim(explode(',',$cfg['audience'])[0]);
+if($audience!=='')foreach(array_slice($services,0,3) as $service)$groups['Serviço + público do perfil'][]=$service.' para '.$audience;
+echo '<section id="research"><h2>Por onde começar</h2><p>Marque até 12 temas. As sugestões são automáticas e gratuitas. O volume será consultado apenas ao pesquisar.</p>';
 form('dfs-run');
 $_SESSION['dfsNonce']??=bin2hex(random_bytes(16));
 field('','nonce','hidden',$_SESSION['dfsNonce']);
-field('Tema inicial','seed','text',is_string($_GET['seed']??null)?($_GET['seed']??''):reset($seeds));
-echo '<label>Variações e custo estimado<select name="limit">';
-foreach([25,50,100] as $n)echo '<option value="'.$n.'">Até '.$n.' · US$ '.number_format(.012+.00012*($n+1),5,',','.').' estimados com o termo inicial</option>';
-echo '</select></label><p>A tarifa pode mudar. O histórico não gera novas cobranças.</p>';
+$custom=is_string($_GET['seed']??null)?trim($_GET['seed']):'';
+$seen=[];
+foreach($groups as $source=>$words){
+ $buttons='';
+ foreach(array_slice(array_unique($words),0,12) as $word){
+  $key=strtolower(trim($word));
+  if($key===''||isset($seen[$key]))continue;
+  $seen[$key]=true;
+  $buttons.='<label><input type="checkbox" name="topics[]" value="'.h($word).'">'.h($word).'</label>';
+ }
+ if($buttons)echo '<fieldset class="seed-list"><legend>'.h($source).'</legend>'.$buttons.'</fieldset>';
+}
+echo '<h2>Nova pesquisa · Brasil / Português</h2><label>Outros temas (um por linha)<textarea rows="2" name="seed">'.h($custom).'</textarea></label>';
+echo '<label>Variações por tema<select name="limit">';
+foreach([25,50,100] as $n)echo '<option value="'.$n.'" data-price="'.(1200+12*($n+1)).'">Até '.$n.' por tema</option>';
+echo '</select></label><p id="dfsTotal" role="status"></p><p>Cada tema gera uma consulta. A tarifa pode mudar. Abrir o histórico é gratuito.</p>';
 if($ready){
- echo '<label class="check"><input type="checkbox" name="confirmDfs" required> Autorizo esta consulta paga ao DataForSEO</label>';
- submitForm('Pesquisar agora');
+ echo '<label class="check"><input type="checkbox" name="confirmDfs" required> Autorizo as consultas pagas dos temas selecionados</label><noscript>Ative o JavaScript para conferir a estimativa.</noscript><button disabled>Pesquisar agora</button></form>';
 }else echo '<p>Para liberar a pesquisa, configure a integração em <a href="?page=dataforseo">Administração → DataForSEO</a>.</p></form>';
 echo '</section>';
 $run=is_string($_GET['run']??null)?($_GET['run']??''):'';
@@ -53,6 +61,7 @@ $report=seoRead('dfs-run:'.$run);
 if(!$report)return;
 $items=radarDiagnose($report['items'],$cfg);
 echo '<h2>'.h($report['seed']).'</h2><p>'.h($report['at']).' · '.count($items).' termos · custo informado: '.(isset($report['cost'])?'US$ '.h($report['cost']):'indisponível').'</p>';
+if(!empty($report['failed']))echo '<p role="alert">Resultado parcial. Sem confirmação para '.h(implode(', ',$report['failed'])).'. Confira o histórico do provedor antes de repetir. O custo informado pode estar incompleto.</p>';
 echo '<details><summary>Como interpretar o diagnóstico</summary><p>A nota editorial usa até 40 pontos de termos em comum com o perfil, 25 de volume em escala logarítmica, 25 de facilidade orgânica e 10 de intenção alinhada. Não representa chance de posição no Google. A tendência compara os três meses mais recentes com os três anteriores. O diagnóstico considera seu perfil e acervo atuais.</p><p>Revise temas parecidos antes de publicar. O Search Console mostra a última amostra importada de até 25 consultas. Ausência na amostra não indica tráfego zero.</p></details>';
 if($queries)echo '<p>Search Console · coleta em '.h($search['at']).'</p>';
 echo '<a href="?page=central">Atualizar dados do Google na Central de SEO ↗</a>';
@@ -62,6 +71,7 @@ foreach($items as $i=>$r){
  $volume=isset($r['volume'])?number_format($r['volume'],0,',','.'):'—';
  echo '<details '.($i<3?'open':'').'><summary>'.h($word).' · '.$r['decision'].' · '.(isset($r['score'])?$r['score'].'/100':'dados parciais').'</summary>';
  echo '<p><b>'.$volume.'</b> buscas/mês estimadas · Dificuldade '.($r['kd']??'—').' / 100 · '.($intents[$r['intent']]??'Intenção desconhecida').' · Tendência '.(isset($r['trend'])?$r['trend'].'%':'—').'</p><p>'.h($r['reason']).'</p>';
+ if(count($report['seeds']??[])>1)echo '<p>Origem · '.h(implode(', ',$r['sources'])).'</p>';
  if($google)echo '<p>Seu blog · '.$google['impressions'].' impressões · '.$google['clicks'].' cliques · posição média '.round($google['position'],1).'</p>';
  $before=$previous[implode(' ',termsOf($word))]??null;
  if($google&&$before)echo '<p>Comparação com '.h($lastDate).' · cliques '.sprintf('%+d',$google['clicks']-$before['clicks']).' · impressões '.sprintf('%+d',$google['impressions']-$before['impressions']).' · posição anterior '.round($before['position'],1).'</p>';

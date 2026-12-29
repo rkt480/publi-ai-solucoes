@@ -79,3 +79,23 @@ document.addEventListener('submit',async event=>{
  }catch{message.textContent='Não foi possível confirmar a geração. Consulte o banco de pautas antes de tentar novamente.'}
  finally{buttons.forEach(b=>b.disabled=false)}
 })
+const research=document.querySelector('#research form')
+if(research){
+ const {seed,limit,confirmDfs}=research.elements
+ const total=document.querySelector('#dfsTotal'),submit=research.querySelector('button')
+ function estimate(){
+  const words=[...new FormData(research).getAll('topics[]'),...seed.value.split(/\r?\n/)].map(w=>w.trim()).filter(Boolean)
+  const count=new Set(words.map(w=>w.replace(/[A-Z]/g,c=>c.toLowerCase()))).size
+  const cost=count*Number(limit.selectedOptions[0].dataset.price)/100000
+  const warning=count>12?'Escolha até 12 temas.':words.some(w=>new TextEncoder().encode(w).length>200)?'Encurte os temas para até 200 bytes.':''
+  total.textContent=warning||count+' '+(count===1?'tema':'temas')+' · Total estimado US$ '+cost.toFixed(5).replace('.',',')
+  if(submit)submit.disabled=!count||!!warning
+ }
+ research.addEventListener('input',e=>{
+  if(confirmDfs&&e.target!==confirmDfs)confirmDfs.checked=false
+  estimate()
+ })
+ research.addEventListener('submit',()=>{submit.disabled=true;submit.textContent='Pesquisando…'})
+ window.addEventListener('pageshow',()=>{if(confirmDfs)confirmDfs.checked=false;estimate()})
+ estimate()
+}

@@ -120,3 +120,10 @@ summary::marker{color:#687793}
 .plan-card:target{border-color:#7897c0}
 .plan-card h2{margin:6px 0}
 .plan-card li{margin:6px 0}
+.seed-list{border:0;margin:18px 0;padding:0;min-width:0}
+.seed-list legend{font-weight:550;margin-bottom:6px}
+.seed-list label{display:inline-flex;align-items:center;gap:8px;background:white;border:1px solid var(--line);border-radius:20px;padding:8px 13px;margin:3px 5px 3px 0;font-size:13px;cursor:pointer;max-width:100%;overflow-wrap:anywhere}
+.seed-list label:has(:checked){background:var(--ink);color:white}
+.seed-list input[type=checkbox]{flex:none;width:15px;height:15px;margin:0;padding:0;accent-color:#3372dc}
+#dfsTotal{font-weight:600;color:var(--ink)}
+#research button:disabled{opacity:.55;cursor:default}

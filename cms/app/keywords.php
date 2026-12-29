@@ -22,31 +22,56 @@ function radarPost(){
  }
  if(!isset($_SESSION['dfsNonce'])||!hash_equals($_SESSION['dfsNonce'],val('nonce')))radarReturn('Pedido já enviado ou expirado. Abra o histórico antes de repetir.');
  unset($_SESSION['dfsNonce']);
- $seed=val('seed');$limit=(int)val('limit');
- if(!$seed||strlen($seed)>200||!in_array($limit,[25,50,100],true)||empty($cfg['auth'])||empty($cfg['sector'])||empty($_POST['confirmDfs']))radarReturn('Confira o perfil, o tema e a confirmação da consulta.');
+ $seeds=radarSeeds($_POST['topics']??[],val('seed'));$limit=(int)val('limit');
+ if(!$seeds||count($seeds)>12||!in_array($limit,[25,50,100],true)||empty($cfg['auth'])||empty($cfg['sector'])||empty($_POST['confirmDfs']))radarReturn('Confira o perfil, o tema e a confirmação da consulta.');
  if(!function_exists('curl_init'))radarReturn('Ative cURL no PHP.');
  try{$auth=aiOpen($cfg['auth'],aiSecret());}catch(AiConfigIssue $e){radarReturn('Confira as credenciais da API e o arquivo privado de criptografia.');}
- $ch=curl_init('https://api.dataforseo.com/v3/dataforseo_labs/google/keyword_suggestions/live');
- curl_setopt_array($ch,[CURLOPT_USERPWD=>$auth,CURLOPT_HTTPAUTH=>CURLAUTH_BASIC,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode([['keyword'=>$seed,'language_code'=>'pt','location_code'=>2076,'limit'=>$limit,'include_seed_keyword'=>true,'include_serp_info'=>true,'order_by'=>['keyword_info.search_volume,desc']]],JSON_THROW_ON_ERROR),CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>40,CURLOPT_CONNECTTIMEOUT=>8]);
- $reply=json_decode(curl_exec($ch)?:'{}',true);
- $http=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
- $task=$reply['tasks'][0]??[];
- $code=$task['status_code']??$reply['status_code']??0;
- if($http!==200||!in_array($code,[20000,40102])||!isset($task['status_code']))radarReturn("Consulta não concluída (HTTP $http, API $code). Confira credenciais, saldo e histórico do provedor antes de repetir.");
- $items=[];
- foreach($task['result']??[] as $result){
-  foreach(array_merge([$result['seed_keyword_data']??null],$result['items']??[]) as $item){
-   if(empty($item['keyword']))continue;
-   $history=$item['keyword_info']['monthly_searches']??[];
-   usort($history,fn($a,$b)=>[$b['year'],$b['month']]<=>[$a['year'],$a['month']]);
-   $months=array_slice(array_column($history,'search_volume'),0,6);
-   $trend=null;
-   if(count($months)===6&&!in_array(null,$months,true)&&($prior=array_sum(array_slice($months,3)))>0)$trend=round(100*(array_sum(array_slice($months,0,3))/$prior-1));
-   $items[$item['keyword']]=['word'=>$item['keyword'],'volume'=>$item['keyword_info']['search_volume']??null,'kd'=>$item['keyword_properties']['keyword_difficulty']??null,'intent'=>$item['search_intent_info']['main_intent']??'','trend'=>$trend];
+ if(count($seeds)>1&&!function_exists('curl_multi_init'))radarReturn('Ative cURL multi no PHP ou selecione apenas um tema.');
+ $handles=[];
+ foreach($seeds as $seed){
+  $ch=curl_init('https://api.dataforseo.com/v3/dataforseo_labs/google/keyword_suggestions/live');
+  curl_setopt_array($ch,[CURLOPT_USERPWD=>$auth,CURLOPT_HTTPAUTH=>CURLAUTH_BASIC,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode([['keyword'=>$seed,'language_code'=>'pt','location_code'=>2076,'limit'=>$limit,'include_seed_keyword'=>true,'include_serp_info'=>true,'order_by'=>['keyword_info.search_volume,desc']]],JSON_THROW_ON_ERROR),CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>40,CURLOPT_CONNECTTIMEOUT=>8]);
+  $handles[]=$ch;
+ }
+ $items=[];$cost=0;$failed=[];$known=true;
+ if(count($handles)>1){
+  $multi=curl_multi_init();
+  foreach($handles as $ch)curl_multi_add_handle($multi,$ch);
+  do{
+   $status=curl_multi_exec($multi,$active);
+   if($active&&$status===CURLM_OK&&curl_multi_select($multi,1)===-1)usleep(10000);
+  }while($active&&$status===CURLM_OK);
+ }
+ foreach($handles as $i=>$ch){
+  $seed=$seeds[$i];
+  $reply=json_decode((isset($multi)?curl_multi_getcontent($ch):curl_exec($ch))?:'{}',true);
+  if(isset($multi))curl_multi_remove_handle($multi,$ch);
+  $http=curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
+  $task=$reply['tasks'][0]??[];
+  $code=$task['status_code']??$reply['status_code']??0;
+  $charge=$task['cost']??$reply['cost']??null;
+  if(is_numeric($charge))$cost+=$charge;else $known=false;
+  if($http!==200||!in_array($code,[20000,40102])||!isset($task['status_code'])){
+   $failed[]=$seed." (HTTP $http, API $code)";continue;
+  }
+  foreach($task['result']??[] as $result){
+   foreach(array_merge([$result['seed_keyword_data']??null],$result['items']??[]) as $item){
+    if(empty($item['keyword']))continue;
+    if(isset($items[$item['keyword']])){
+     $items[$item['keyword']]['sources'][$i]=$seed;continue;
+    }
+    $history=$item['keyword_info']['monthly_searches']??[];
+    usort($history,fn($a,$b)=>[$b['year'],$b['month']]<=>[$a['year'],$a['month']]);
+    $months=array_slice(array_column($history,'search_volume'),0,6);
+    $trend=null;
+    if(count($months)===6&&!in_array(null,$months,true)&&($prior=array_sum(array_slice($months,3)))>0)$trend=round(100*(array_sum(array_slice($months,0,3))/$prior-1));
+    $items[$item['keyword']]=['sources'=>[$i=>$seed],'word'=>$item['keyword'],'volume'=>$item['keyword_info']['search_volume']??null,'kd'=>$item['keyword_properties']['keyword_difficulty']??null,'intent'=>$item['search_intent_info']['main_intent']??'','trend'=>$trend];
+   }
   }
  }
+ if(count($failed)===count($seeds))radarReturn('Pesquisa sem confirmação. '.implode(', ',$failed).'. Confira saldo e histórico do provedor antes de repetir.');
  $id=date('YmdHis').bin2hex(random_bytes(4));
- seoWrite('dfs-run:'.$id,['seed'=>$seed,'at'=>nowLocal(),'cost'=>$task['cost']??$reply['cost']??null,'items'=>array_values($items)]);
+ seoWrite('dfs-run:'.$id,['seed'=>implode(' · ',$seeds),'seeds'=>$seeds,'failed'=>$failed,'at'=>nowLocal(),'cost'=>$known?round($cost,6):null,'items'=>array_values($items)]);
  audit('Pesquisa manual DataForSEO');radarReturn($items?'Consulta salva no histórico.':'Consulta sem sugestões disponíveis.',$id);
 }
 function radarDiagnose($results,$cfg){
@@ -82,4 +107,15 @@ function radarDiagnose($results,$cfg){
  $order=['Criar pauta'=>0,'Revisar artigo'=>1,'Validar dados'=>2,'Explorar depois'=>3,'Fora do foco'=>4];
  usort($results,fn($a,$b)=>[$order[$a['decision']],-$a['score']]<=>[$order[$b['decision']],-$b['score']]);
  return $results;
+}
+
+function radarSeeds($topics,$extra){
+ if(!is_array($topics))return [];
+ $unique=[];
+ foreach(array_merge($topics,preg_split('/\R/u',$extra)?:[]) as $word){
+  if(!is_string($word)||strlen(trim($word))>200)return [];
+  $word=trim($word);
+  if($word!=='')$unique[strtolower($word)]=$word;
+ }
+ return array_values($unique);
 }

@@ -38,7 +38,10 @@ function planPost(){
  q('START TRANSACTION');
  $plan=planRead($key,true);
  if(!empty($plan['post']))$url=$mount.'/admin?edit='.(int)$plan['post'];
- elseif($action==='generate'&&!$plan['ideas']){
+ elseif($action==='generate'){
+  $expected=count($plan['ideas']);
+  if((int)val('previous')!==$expected)fail('Esta ficha mudou. Atualize a página para ver as pautas salvas.',409);
+  if(strlen(val('direction'))>1600)fail('Reduza a orientação para até 400 caracteres.',422);
   if(val('confirmed')!=='1')fail('Confirme o uso da OpenAI.',422);
   if(($plan['pending']??0)>time())fail('Geração em andamento. Aguarde e reabra o banco de pautas.',409);
   $plan['pending']=time()+125;
@@ -53,7 +56,9 @@ function planPost(){
    }
    q('COMMIT');
   });
+  $plan['direction']=val('direction');
   aiGenerate(false,$plan);
+  $url=str_replace('#plan-', '&generated='.bin2hex(random_bytes(6)).'#plan-', $url);
   header('Content-Type: application/json');exit(json_encode(['url'=>$url]));
  }elseif(in_array($action,['choose','schedule','create'],true)){
   if($action==='choose'){
@@ -73,6 +78,8 @@ function planInput($plan){
  $profile=radarProfile();
  $data=['pesquisa'=>$plan['item'],'perfil'=>array_intersect_key($profile,array_flip(['sector','services','audience','goal','exclude']))];
  $data['acervo']=q("SELECT id,title FROM @posts WHERE kind='artigo' AND status='publicado' ORDER BY starts DESC LIMIT 60")->fetchAll();
+ $data['abordagensAnteriores']=array_slice(array_column($plan['ideas'],'title'),-30);
+ $data['orientacaoEditorial']=$plan['direction']??'';
  $data['outrasPautas']=[];
  foreach(q("SELECT payload FROM @seo WHERE slot LIKE 'plan:%' ORDER BY slot LIMIT 60") as $r){
   $other=json_decode($r['payload'],true);
@@ -96,7 +103,17 @@ function planResult($text,$data){
  $key=planKey($data['pesquisa']['word']);
  q('START TRANSACTION');
  $plan=planRead($key,true);
- $plan['ideas']=$ideas;
+ $normalize=fn($title)=>implode(' ',termsOf($title));
+ $seen=array_fill_keys(array_map($normalize,array_column($plan['ideas'],'title')),true);
+ foreach($ideas as $proposal){
+  $title=$normalize($proposal['title']);
+  if($title===''||isset($seen[$title])){
+   q('ROLLBACK');
+   fail('A IA repetiu um título. As pautas anteriores foram mantidas. Tente indicar outro foco antes de gerar novamente.',422);
+  }
+  $seen[$title]=true;
+ }
+ $plan['ideas']=array_merge($plan['ideas'],$ideas);
  unset($plan['pending']);
  seoWrite('plan:'.$key,$plan);q('COMMIT');
 }

@@ -59,7 +59,7 @@ document.addEventListener('submit',async event=>{
  const button=event.submitter
  if(button?.name!=='action'||button.value!=='generate')return
  event.preventDefault()
- if(!confirm('Gerar três pautas com a OpenAI? Esta ação pode gerar custos. Serão enviados o termo e suas métricas, o perfil do negócio, títulos publicados e temas salvos.'))return
+ if(!confirm('Gerar três pautas com a OpenAI? Esta ação pode gerar custos. Serão enviados o termo e suas métricas, o perfil do negócio, títulos publicados, temas salvos, abordagens anteriores e a orientação opcional.'))return
  const form=event.target,body=new FormData(form)
  body.set('action','generate')
  body.set('confirmed','1')

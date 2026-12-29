@@ -15,9 +15,13 @@ foreach(q("SELECT s.slot,s.payload,p.id,p.title,p.status FROM @seo s LEFT JOIN @
  elseif(!$plan['ideas'])planActions($key);
  else{
   echo '<p>Escolha uma abordagem para o artigo. As palavras secundárias são sugestões da IA, sem volume confirmado.</p>';
-  foreach($plan['ideas'] as $index=>$idea){
+  $start=count($plan['ideas'])-3;
+  $older=array_slice($plan['ideas'],0,$start,true);
+  $latest=array_slice($plan['ideas'],$start,null,true);
+  foreach($latest+array_reverse($older,true) as $index=>$idea){
+   if($index===$start-1)echo '<details '.(($plan['choice']??$start)<$start?'open':'').'><summary>Abordagens anteriores ('.$start.')</summary>';
    $chosen=($plan['choice']??null)===$index;
-   echo '<details '.($chosen||(!isset($plan['choice'])&&!$index)?'open':'').'><summary>'.($chosen?'Selecionada · ':'').h($idea['title']).'</summary><p><b>Intenção</b> · '.h($idea['intent']).'</p><p><b>Oportunidade</b> · '.h($idea['gap']).'</p><p><b>Secundárias sugeridas</b> · '.h(implode(', ',$idea['secondary'])).'</p><ul>';
+   echo '<details '.($chosen||(!isset($plan['choice'])&&$index===$start)?'open':'').'><summary>'.($chosen?'Selecionada · ':'').h($idea['title']).'</summary><p><b>Intenção</b> · '.h($idea['intent']).'</p><p><b>Oportunidade</b> · '.h($idea['gap']).'</p><p><b>Secundárias sugeridas</b> · '.h(implode(', ',$idea['secondary'])).'</p><ul>';
    foreach($idea['outline'] as $heading)echo '<li>'.h($heading).'</li>';
    echo '</ul>';
    foreach(planLinks($idea) as $link)echo '<p>Link interno · <a target="_blank" rel="noopener" href="'.h($mount.'/p/'.$link['slug']).'">'.h($link['title']).'</a></p>';
@@ -27,6 +31,12 @@ foreach(q("SELECT s.slot,s.payload,p.id,p.title,p.status FROM @seo s LEFT JOIN @
    }
    echo '</details>';
   }
+  if($start)echo '</details>';
+  form('planning');
+  field('','plan','hidden',$key);
+  field('','previous','hidden',count($plan['ideas']));
+  echo '<label>Qual abordagem você prefere? (opcional)<input name="direction" maxlength="400" placeholder="Ex. Foque em vendas pelo WhatsApp, sem comparar ferramentas"></label>
+  <div class="plan-actions"><button name="action" value="generate">Gerar 3 novas pautas com IA</button></div></form>';
   if(isset($plan['choice']))echo '<a class="btn" href="?new&plan='.$key.'">Criar artigo</a>';
  }
  echo '</section>';

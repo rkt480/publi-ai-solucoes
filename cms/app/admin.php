@@ -80,6 +80,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  q("INSERT INTO @users(id,email,password,role) VALUES(1,?,?,'Administrador')",$email,passwordNew());audit('Instalação');go();
  }
  if(!$user)fail();
+ if($admin&&in_array($op,['dfs-profile','dfs-run'],true)){require ROOT.'/app/keywords.php';radarPost();}
  if($op==='guide')require ROOT.'/app/guide.php';
  if($write&&in_array($op,['draft','forget'],true))draftAction();
  if($write&&$op==='review')editorReview();
@@ -134,6 +135,7 @@ if(!$user){
  exit;
 }
 require ROOT.'/app/sidebar.php';
+if($admin&&$page==='keywords'){require ROOT.'/app/keywords.php';require ROOT.'/app/radar.php';}
 $greeting=(int)date('G')<12?'Bom dia':((int)date('G')<18?'Boa tarde':'Boa noite');
 $smart=guideEnabled(seoRead('openai'));
 echo '<div id="guide" data-smart="'.(int)$smart.'" data-profile="'.h($role).'" style="--guide-bottom:'.($writing?'98px':'22px').'" data-greeting="'.h($greeting).'" data-admin="'.(int)$admin.'" data-screen="'.h($page).'" data-user="'.(int)$uid.'" data-base="'.h($mount).'"></div><script defer src="'.h($mount).'/assets/guide.js?v=2"></script>';

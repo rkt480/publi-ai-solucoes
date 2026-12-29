@@ -49,6 +49,7 @@ function googleReport($slug){
  }
  [$code,$data]=searchPost('https://www.googleapis.com/webmasters/v3/sites/'.rawurlencode($property).'/searchAnalytics/query',['startDate'=>date('Y-m-d',strtotime('-30 days')),'endDate'=>date('Y-m-d',strtotime('-3 days')),'dimensions'=>['query'],'rowLimit'=>25,'dimensionFilterGroups'=>[['filters'=>[['dimension'=>'page','operator'=>'contains','expression'=>$base.'/']]]]],$token);
  if($code!==200)fail('Confira a API e o acesso à propriedade no Search Console.');
+ seoWrite('gsc:'.date('Ymd'),['at'=>nowLocal(),'base'=>$base,'queries'=>$data['rows']??[]]);
  seoWrite('search-summary',['at'=>nowLocal(),'base'=>$base,'queries'=>$data['rows']??[]]);
  return array_map(fn($r)=>$r['keys'][0].' · '.$r['clicks'].' cliques · '.$r['impressions'].' impressões · posição média '.round($r['position'],1),$data['rows']??[])?:['Sem dados no período.'];
 }

@@ -5,7 +5,7 @@ function guideAnswer($text,$intent='posts',$days=30,$suggest=[]){
  $allowed=['posts','schedule','metrics','account'];
  if($write)$allowed=array_merge($allowed,['write','ideas']);
  if($publish)$allowed[]='banners';
- if($admin)$allowed=array_merge($allowed,['growth','quality','central','migration','seo','ai','users','history','settings']);
+ if($admin)$allowed=array_merge($allowed,['keywords','growth','quality','central','migration','seo','ai','users','history','settings']);
  $mode='Local';$warning='';
  if(val('smart')==='1'){
   try{
@@ -38,6 +38,7 @@ elseif(str_contains($ask,'semana'))$days=7;
 if(preg_match('/\b(este|nesse|neste) mes\b/',$ask))$days=(int)date('j');
 $from=date('Y-m-d',strtotime('-'.($days-1).' days'));
 $help=[
+ 'keywords'=>'Em Palavras-chave, configure o segmento e as credenciais de API do DataForSEO. Escolha um tema, confira o custo e autorize uma consulta. Abrir o histórico não gera custo. Use Explorar variações para preparar outra pesquisa.',
  'posts'=>'Conteúdos reúne artigos, páginas e banners da capa. Busque pelo título ou endereço e escolha um estado no filtro. O lápis abre o editor quando seu perfil permite.',
  'write'=>'Em Criar conteúdo, informe título e endereço curto. Escreva no editor ou use o assistente de conteúdo. Revise o SEO, selecione a situação e salve. A cópia automática não publica nem guarda o arquivo da capa.',
  'schedule'=>'Escolha Agendado no editor, defina o início em Botão e período de publicação e salve. O cron publica depois desse horário. Se houver atraso, confira o cron da Hostinger.',
@@ -58,7 +59,7 @@ $help=[
 $matches=fn($re)=>preg_match('~\b('.$re.')\b~',$ask);
 $intent='';
 foreach([
- 'migration'=>'migr\w*|dominio|dns','banners'=>'banners?|anuncios?|publicidade|ctr dos banners','schedule'=>'agenda\w*|programad\w*|cron|atrasad\w*',
+ 'keywords'=>'dataforseo|pesquisar palavras|volume de buscas','migration'=>'migr\w*|dominio|dns','banners'=>'banners?|anuncios?|publicidade|ctr dos banners','schedule'=>'agenda\w*|programad\w*|cron|atrasad\w*',
  'account'=>'senha|minha conta|meu perfil','users'=>'usuarios?|equipe|perfis','history'=>'atividade\w*|historico de acesso',
  'ideas'=>'pautas?|ideias','ai'=>'openai|chave|api|modelo','quality'=>'plagio|origina\w*|canibal\w*|duplicad\w*|auditoria',
  'seo'=>'redirecion\w*|301|analytics|ga4|bing','central'=>'seo|google|index\w*|sitemap|404|links? quebrados?|discover|schema',
@@ -78,7 +79,7 @@ if($matches('capa')&&$write)guideAnswer('Na seção Imagem de capa, escolha um a
 if($matches('sair|apagar|excluir|publique|delete|mude|altere|desative|ative'))guideAnswer('Posso consultar e explicar. Não executo alterações pelo chat. '.($help[$intent]??''),$intent,$days);
 if($matches('como usar esta tela'))$intent=$page;
 if(!isset($help[$intent]))guideAnswer('Posso explicar as telas do blog e consultar artigos, agenda e indicadores disponíveis para seu perfil. Experimente uma destas perguntas.','',$days,$tips);
-if((in_array($intent,['growth','quality','users','history','seo','central','ai','settings','migration'])&&!$admin)||($intent==='banners'&&!$publish)||(in_array($intent,['write','ideas'])&&!$write))guideAnswer('Essa consulta exige outro perfil de acesso.','account',$days,$tips);
+if((in_array($intent,['keywords','growth','quality','users','history','seo','central','ai','settings','migration'])&&!$admin)||($intent==='banners'&&!$publish)||(in_array($intent,['write','ideas'])&&!$write))guideAnswer('Essa consulta exige outro perfil de acesso.','account',$days,$tips);
 if($matches('como|onde|porque|por que|serve|explique|usar|significa|funciona|esta tela|aqui|isso'))guideAnswer($help[$intent],$intent,$days,$tips);
 $where=$write&&!$publish?'author='.(int)$uid:'1=1';
 if($intent==='schedule'){

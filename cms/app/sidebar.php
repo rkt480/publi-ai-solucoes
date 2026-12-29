@@ -9,6 +9,7 @@ if($write)$groups['Publicação']['write']=['square-pen','Criar conteúdo'];
 if($publish)$groups['Publicação']['banners']=['image','Banners'];
 if($write)$groups['Publicação']['ideas']=['sparkles','Pautas com IA'];
 if($admin){
+ $groups['Desempenho']['keywords']=['search','Palavras-chave'];
  $groups['Desempenho']['growth']=['chart-column','Painel e relatórios'];
  $groups['Desempenho']['quality']=['search','Auditoria editorial'];
  $groups['Desempenho']['central']=['chart-column','Central de SEO'];
@@ -31,6 +32,7 @@ foreach($groups as $group=>$items){
 echo '</nav><footer><a href="?page=account">'.h($user['email']).'</a>';
 form('logout');echo '<button aria-label="Sair" title="Sair">'.icon('log-out').'</button></form></footer></aside>';
 $descriptions=[
+ 'keywords'=>'Descubra oportunidades para o seu segmento. As consultas são manuais e o diagnóstico fica salvo.',
  'growth'=>'Visitas, velocidade e oportunidades de melhoria.',
  'quality'=>'Compare publicações e identifique prioridades de revisão.',
  'ideas'=>'Descubra temas que complementam o acervo do blog.',

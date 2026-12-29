@@ -224,7 +224,8 @@ if($admin&&$page==='seo'){
  field('Bing Webmaster Tools · token da meta tag','bing','text',$options['bing']??'');
  field('Link de inscrição na newsletter (opcional)','newsletter','text',$options['newsletter']??'');
  field('Google Search Console · token da meta tag','verify','text',$options['verify']??'');
- field('Google Analytics 4 · ID G-…','ga','text',$options['ga']??'');
+ echo '<label>Google Analytics 4 ou Google Tag Manager<input type="text" name="ga" value="'.h($options['ga']??'').'" pattern="([Gg]|[Gg][Tt][Mm])-[a-zA-Z0-9]+" placeholder="G-XXXXXXXXXX ou GTM-XXXXXXX" title="Informe um único ID G- ou GTM-"></label>';
+ echo '<p>Use um único ID. Com GTM-, publique a tag do GA4 no contêiner. O blog só carrega a integração após o aceite do visitante.</p>';
  echo '<label>Redirecionamentos 301 de artigos · um par por linha<textarea name="routes" placeholder="slug-antigo slug-novo">';
  foreach($options['routes']??[] as $from=>$to)echo h("$from $to")."\n";
  echo '</textarea></label>';

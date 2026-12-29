@@ -32,8 +32,7 @@ foreach(['msvalidate.01'=>$options['bing']??'','description'=>$desc,'robots'=>em
 }
 $meta.='<script type="application/ld+json">'.json_encode(['@context'=>'https://schema.org','@graph'=>$graph],JSON_HEX_TAG).'</script>';
 if(!empty($options['ga'])){
- header("Content-Security-Policy: default-src 'self'; script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; img-src 'self' https://*.google-analytics.com; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
- $meta.='<script defer data-id="'.h($options['ga']).'" src="'.h($mount).'/assets/analytics.js"></script>';
+ $meta.='<script defer data-id="'.h($options['ga']).'" src="'.h($mount).'/assets/analytics.js?v=2"></script>';
 }
 if($filtered&&(!$archive||isset($_GET['busca'])))$meta=str_replace('content="index,follow"','content="noindex,follow"',$meta);
 if($track&&!$filtered)$meta.='<script defer src="'.h($mount).'/assets/speed.js" data-post="'.(int)($item['id']??0).'" data-url="'.h($mount).'/vitals"></script>';

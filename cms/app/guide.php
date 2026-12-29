@@ -49,7 +49,7 @@ $help=[
  'quality'=>'Auditoria editorial compara sequências de seis palavras e termos principais. Um alerta indica o que revisar, sem provar plágio ou competição no Google.',
 
  'central'=>'A Central de SEO mostra pendências locais, links internos ausentes e erros 404. O sitemap lista páginas elegíveis. Para confirmar a indexação, use Consultar Google com o Search Console conectado.',
- 'seo'=>'SEO e Analytics guarda os tokens de verificação do Google e Bing, o ID do GA4 e as regras 301. Para redirecionar, informe um par de slugs por linha, antigo e novo, separados por espaço.',
+ 'seo'=>'SEO e Analytics guarda os tokens de verificação do Google e Bing, o ID G- do GA4 ou GTM- do Tag Manager e as regras 301. Para redirecionar, informe um par de slugs por linha, antigo e novo, separados por espaço.',
  'migration'=>'A migração identifica links antigos e prepara a regra 301. Simular não altera dados. A aplicação ocorre na cópia de destino, depois do backup e do ajuste de SITE_URL. Ela não transfere arquivos nem configura DNS.',
  'ai'=>'Em OpenAI, salve a chave no campo protegido e escolha os modelos. Marque a opção de equipe para liberar editores e redatores. Nunca cole a chave nesta conversa.',
  'history'=>'Atividade lista as últimas 30 ações administrativas. Para recuperar o texto de um artigo, abra o editor e procure Histórico de versões.',

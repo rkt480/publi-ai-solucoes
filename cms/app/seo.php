@@ -42,8 +42,8 @@ function saveOptions(){
  if($bing&&!preg_match('/^[a-zA-Z0-9_-]+$/D',$bing))fail('Confira a verificação Bing.',422);
  $newsletter=val('newsletter');
  if($newsletter&&!validUrl($newsletter))fail('Confira o link da newsletter.',422);
- $ga=val('ga');$verify=val('verify');$routes=[];
- if($ga&&!preg_match('/^G-[A-Z0-9]+$/D',$ga))fail('Confira o ID do GA4.',422);
+ $ga=strtoupper(val('ga'));$verify=val('verify');$routes=[];
+ if($ga!==''&&!preg_match('/^(?:G|GTM)-[A-Z0-9]+$/D',$ga))fail('Informe somente o ID G- do GA4 ou GTM- do Google Tag Manager.',422);
  if($verify&&!preg_match('/^[\w-]+$/D',$verify))fail('Informe apenas o token do Search Console.',422);
  foreach(explode("\n",val('routes')) as $line){
   if(!trim($line))continue;

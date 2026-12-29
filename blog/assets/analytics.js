@@ -8,10 +8,6 @@
  window.__publiAnalytics=true
  const layer=window.dataLayer=window.dataLayer||[]
  function gtag(){layer.push(arguments)}
- gtag('consent','default',{
-  analytics_storage:choice==='yes'?'granted':'denied',
-  ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied'
- })
  const script=document.createElement('script')
  script.async=true
  if(id.startsWith('GTM-')){

@@ -225,7 +225,7 @@ if($admin&&$page==='seo'){
  field('Link de inscrição na newsletter (opcional)','newsletter','text',$options['newsletter']??'');
  field('Google Search Console · token da meta tag','verify','text',$options['verify']??'');
  echo '<label>Google Analytics 4 ou Google Tag Manager<input type="text" name="ga" value="'.h($options['ga']??'').'" pattern="([Gg]|[Gg][Tt][Mm])-[a-zA-Z0-9]+" placeholder="G-XXXXXXXXXX ou GTM-XXXXXXX" title="Informe um único ID G- ou GTM-"></label>';
- echo '<p>Use um único ID. Com GTM-, publique a tag do GA4 no contêiner. A medição começa automaticamente, sem cookies do GA4 para novos visitantes. Recusas anteriores são respeitadas.</p>';
+ echo '<p>Use um único ID. Com GTM-, publique a tag do GA4 no contêiner. A medição começa automaticamente, com os cookies padrão do GA4 quando permitidos pelo navegador. Recusas anteriores são respeitadas.</p>';
  echo '<label>Redirecionamentos 301 de artigos · um par por linha<textarea name="routes" placeholder="slug-antigo slug-novo">';
  foreach($options['routes']??[] as $from=>$to)echo h("$from $to")."\n";
  echo '</textarea></label>';

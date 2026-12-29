@@ -49,7 +49,7 @@ usort($popular,fn($a,$b)=>$b['views']<=>$a['views']);
 $popular=array_slice($popular,0,4);
 $home=h($mount).'/';
 $news=$options['newsletter']??'';
-echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($seoTitle).'</title><link rel="stylesheet" href="'.$home.'assets/portal.css?v=4"><script defer src="'.$home.'assets/portal.js"></script>'.$meta.'</head><body><header><div class="wrap bar"><a class="brand" href="'.$home.'"><img src="'.$home.'assets/publi.png" alt="'.h($name).'"></a><nav><a href="'.$home.'" '.(!$item&&!$filtered?'class="active"':'').'>Início</a>';
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($seoTitle).'</title><link rel="stylesheet" href="'.$home.'assets/portal.css?v=5"><script defer src="'.$home.'assets/portal.js"></script>'.$meta.'</head><body><header><div class="wrap bar"><a class="brand" href="'.$home.'"><img src="'.$home.'assets/publi.png" alt="'.h($name).'"></a><nav><a href="'.$home.'" '.(!$item&&!$filtered?'class="active"':'').'>Início</a>';
 foreach(TOPICS as $key=>$label){
  if(!in_array($key,array_column($posts,'topic'),true))continue;
  echo '<a href="'.$home.'categoria/'.$key.'" '.(($topic?:($topics[$item['id']??0]??''))===$key?'class="active"':'').'>'.$label.'</a>';

@@ -4,6 +4,26 @@ function campaignsReady(){
  global $c;
  return q('SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?',$c['DB_PREFIX'].'banners')->fetchColumn();
 }
+function campaignDestination($url){
+ if(preg_match('/^\+?[0-9 ().-]+$/D',$url)){
+  $digits=preg_replace('/\D/','',$url);
+  return preg_match('/^[1-9][0-9]{9,14}$/D',$digits)?'https://wa.me/'.$digits:'';
+ }
+ if(preg_match('~^wa\.me/~i',$url))$url='https://'.$url;
+ if(preg_match('~^https://wa\.me/([^/?#]+)(.*)$~iD',$url,$parts)&&preg_match('/^\+?[0-9 ().-]+$/D',$parts[1])){
+  $phone=campaignDestination($parts[1]);
+  if(!$phone)return '';
+  $url=$phone.$parts[2];
+ }
+ return validUrl($url)?$url:'';
+}
+function campaignError($field,$message){
+ if(($_SERVER['HTTP_X_BANNER_FORM']??'')==='1'){
+  http_response_code(422);header('Content-Type: application/json');
+  exit(json_encode(compact('field','message')));
+ }
+ fail($message,422);
+}
 function campaignSave(){
  $id=(int)val('campaign');
  $row=$id?q('SELECT * FROM @banners WHERE id=?',$id)->fetch():[];
@@ -13,15 +33,18 @@ function campaignSave(){
   audit('Alteração de status do banner '.$id);go();
  }
  $ad=$row?json_decode($row['creative'],true):[];
- $place=val('place');$url=val('destination');
- if(preg_match('/^\+?\d{10,15}$/D',$url))$url='https://wa.me/'.ltrim($url,'+');
- if(!isset(PLACES[$place])||!validUrl($url)||!val('advertiser')||!val('alt'))fail('Confira anunciante, descrição, posição e destino.',422);
+ $place=val('place');$url=campaignDestination(val('destination'));
+ if(!val('advertiser'))campaignError('advertiser','Informe o nome da campanha ou do anunciante.');
+ if(!$url)campaignError('destination','Informe um link com https://, um caminho iniciado por / ou o WhatsApp com DDI e DDD. Exemplo: +55 (11) 99999-9999.');
+ if(!val('alt'))campaignError('alt','Descreva a oferta do banner no texto alternativo.');
+ if(!isset(PLACES[$place]))campaignError('place','Escolha uma posição para o banner.');
+ if(empty($ad['desktop'])&&($_FILES['desktop']['error']??UPLOAD_ERR_NO_FILE)===UPLOAD_ERR_NO_FILE)campaignError('desktop','Selecione a imagem principal.');
  $start=val('starts')?:nowLocal();$end=val('ends')?:null;
- if(!strtotime($start)||($end&&strtotime($end)<=strtotime($start)))fail('O fim deve ser depois do início.',422);
+ if(!strtotime($start)||($end&&strtotime($end)<=strtotime($start)))campaignError('ends','O fim deve ser depois do início.');
  $posts=val('scope')==='all'?[]:array_values(array_unique(array_filter(array_map('intval',$_POST['posts']??[]))));
- if(!$posts&&val('scope')!=='all')fail('Selecione pelo menos um artigo.',422);
+ if(!$posts&&val('scope')!=='all')campaignError('scope','Selecione pelo menos um artigo.');
  $step=(int)val('step');
- if($place==='every'&&($step<1||$step>100))fail('Use intervalo de 1 a 100.',422);
+ if($place==='every'&&($step<1||$step>100))campaignError('step','Use intervalo de 1 a 100.');
  require_once ROOT.'/app/upload.php';
  q('START TRANSACTION');
  foreach(['desktop','mobile'] as $size){
@@ -34,7 +57,12 @@ function campaignSave(){
  $params=[val('advertiser'),json_encode($ad,JSON_THROW_ON_ERROR),(int)isset($_POST['enabled']),date('Y-m-d H:i:s',strtotime($start)),$end?date('Y-m-d H:i:s',strtotime($end)):null];
  if($id)$params[]=$id;
  q(($id?'UPDATE':'INSERT INTO').' @banners SET advertiser=?,creative=?,enabled=?,starts=?,ends=?'.($id?' WHERE id=?':''),...$params);
- audit($id?'Edição do banner '.$id:'Cadastro de banner');q('COMMIT');go();
+ audit($id?'Edição do banner '.$id:'Cadastro de banner');q('COMMIT');
+ if(($_SERVER['HTTP_X_BANNER_FORM']??'')==='1'){
+  $_SESSION['flash']='Banner salvo.';
+  header('Content-Type: application/json');exit(json_encode(['saved'=>true]));
+ }
+ go();
 }
 function campaignSlots($body){
  // Only top-level paragraphs count. Nested list items, quotes and tables stay intact.

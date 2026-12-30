@@ -25,19 +25,20 @@ if($id&&!$r)fail('Banner não encontrado.',404);
 $a=json_decode($r['creative']??'{}',true);
 form('campaign');field('','campaign','hidden',$id);
 echo '<h2>'.($id?'Editar banner':'Novo banner').'</h2>';
-field('Anunciante ou campanha','advertiser','text',$r['advertiser']??'');
-field('Link HTTPS, caminho interno ou WhatsApp com DDI e DDD','destination','text',$a['url']??'');
+echo '<label>Anunciante ou campanha *<input required name="advertiser" maxlength="160" placeholder="Ex. Atendimento com IA" value="'.h($r['advertiser']??'').'"></label>';
+echo '<label>Destino do banner *<input required name="destination" placeholder="https://… ou +55 (11) 99999-9999" value="'.h($a['url']??'').'"></label>';
+echo '<p>Use um link HTTPS, caminho interno ou WhatsApp com DDI e DDD.</p>';
 echo '<label class="check"><input type="checkbox" name="blank" '.(($a['blank']??true)?'checked':'').'> Abrir em nova aba</label><div class="pair">';
 foreach(['desktop'=>'Imagem principal','mobile'=>'Imagem para celular (opcional)'] as $key=>$label){
  echo '<div>';
  if(!empty($a[$key]))echo '<img src="'.h($mount.$a[$key]).'" alt="'.h($label).'">';
  $size=$key==='desktop'?'1600 × 400 px':'800 × 400 px';
- field($label.' <span style="display:inline-block;font-size:12px;color:#56647e">· Recomendado '.$size.'</span>',$key,'file');
+ field($label.($key==='desktop'&&!$id?' *':'').' <span style="display:inline-block;font-size:12px;color:#56647e">· Recomendado '.$size.'</span>',$key,'file');
  if($key==='mobile'&&!empty($a[$key]))echo '<label class="check"><input type="checkbox" name="clearMobile"> Usar imagem principal no celular</label>';
  echo '</div>';
 }
 echo '</div>';
-field('Texto alternativo da imagem','alt','text',$a['alt']??'');
+echo '<label>Texto alternativo da imagem *<input required name="alt" placeholder="Ex. Conheça os agentes de IA para atendimento pelo WhatsApp" value="'.h($a['alt']??'').'"></label>';
 echo '<label>Posição<select name="place" id="place">';
 foreach(PLACES as $k=>$label)echo '<option value="'.$k.'" '.(($a['place']??'third')===$k?'selected':'').'>'.$label.'</option>';
 echo '</select></label><div id="interval">';

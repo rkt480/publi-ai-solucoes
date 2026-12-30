@@ -106,3 +106,31 @@ document.addEventListener('submit',event=>{
  const title=button.closest('.entry').querySelector('strong').textContent
  if(!confirm(button.title+' “'+title+'”?'))event.preventDefault()
 })
+if(place){
+ const banner=place.form
+ const err=document.createElement('p')
+ err.setAttribute('role','alert')
+ err.style.color='#a22525'
+ const submit=banner.querySelector('button')
+ banner.elements.desktop.required=!Number(banner.elements.campaign.value)
+ banner.addEventListener('submit',async e=>{
+  e.preventDefault()
+  if(submit.disabled)return
+  err.remove()
+  submit.disabled=true
+  try{
+   const res=await fetch(location.pathname,{method:'POST',headers:{'X-Banner-Form':'1'},body:new FormData(banner)})
+   const raw=await res.text()
+   const result=res.headers.get('content-type')?.includes('application/json')?JSON.parse(raw):{}
+   if(res.ok&&result.saved){location.assign('?page=banners');return}
+   const field=result.field&&banner.elements.namedItem(result.field)
+   err.textContent=result.message||(!res.ok&&raw.length<210&&raw?raw:'Não foi possível confirmar o salvamento. Confira a lista de banners antes de repetir.')
+   if(field){field.closest('label').after(err);field.focus()}
+   else submit.before(err)
+   err.scrollIntoView({block:'center'})
+  }catch{
+   err.textContent='Falha de comunicação. Confira a lista de banners antes de repetir.'
+   submit.before(err)
+  }finally{submit.disabled=false}
+ })
+}

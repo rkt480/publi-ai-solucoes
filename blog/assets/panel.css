@@ -140,3 +140,20 @@ summary::marker{color:#687793}
 .overlap-check p{margin:6px 0}
 .overlap-check a{text-decoration:underline}
 .metrics .entry>meter{flex:0 0 70px;width:70px}.metrics .entry>meter+b{flex:none;min-width:3ch;text-align:right;white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums}
+.auth-screen{display:grid;align-items:center;min-height:100vh;min-height:100svh;background:#fff;padding:36px 20px}
+.auth-screen .login{margin:0 auto;width:min(560px,100%);min-width:0;font-size:16px}
+.login h1{font-size:clamp(28px,5vw,34px);margin:36px 0 8px;letter-spacing:-.04em}
+.login p{margin:0 0 23px;color:#536079}
+.login-row,.login-input,.login .check{display:flex;align-items:center}
+.login-row{justify-content:space-between}
+.login a{font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.login-input{position:relative;margin:6px 0 14px}
+.login-input svg{position:absolute;left:17px;width:18px;height:18px;color:#576680;pointer-events:none}
+.login-input input{margin:0;width:100%;height:46px;font-size:16px;padding-left:48px;border-radius:14px}
+.login-input input[type=password],.login-input #password{padding-right:90px}
+.login-input button{position:absolute;right:6px;color:#465572;background:transparent;padding:0 14px;margin:0}
+.login .check{font-size:14px;gap:8px;color:#485973;margin:17px 0}
+.login .check input{width:16px;height:16px;margin:0}
+.login form>button{height:48px;font-size:17px;margin:0;background:linear-gradient(#0b213d,#021529);box-shadow:0 12px 24px -12px #081c3c80}
+.login form>button:hover{background:#153358}
+.login-back{display:block;text-align:center;margin-top:24px}

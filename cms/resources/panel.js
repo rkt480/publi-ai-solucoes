@@ -1,5 +1,5 @@
-import {createIcons,Globe,Image,FileText,SquarePen,CalendarDays,Trash2,Pause,Play,RotateCcw,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen} from 'lucide'
-createIcons({icons:{Globe,Image,FileText,SquarePen,CalendarDays,Trash2,Pause,Play,RotateCcw,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen}})
+import {createIcons,Mail,Lock,Globe,Image,FileText,SquarePen,CalendarDays,Trash2,Pause,Play,RotateCcw,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen} from 'lucide'
+createIcons({icons:{Mail,Lock,Globe,Image,FileText,SquarePen,CalendarDays,Trash2,Pause,Play,RotateCcw,Eye,LayoutDashboard,ClipboardCheck,Target,ChartNoAxesCombined,Database,Search,Users,Settings,LogOut,History,Sparkles,Menu,UserRound,ArrowUpRight,ChevronRight,NotebookPen}})
 const toggle=document.querySelector('#toggle')
 function drawer(open){
  document.body.classList.toggle('opened',open)
@@ -133,4 +133,11 @@ if(place){
    submit.before(err)
   }finally{submit.disabled=false}
  })
+}
+
+const showPass=document.querySelector('#showPass')
+if(showPass)showPass.onclick=()=>{
+ const input=document.getElementById('password')
+ input.type=input.type==='password'?'text':'password'
+ showPass.textContent=input.type==='password'?'Mostrar':'Ocultar'
 }

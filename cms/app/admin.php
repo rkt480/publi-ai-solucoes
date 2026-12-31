@@ -73,7 +73,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }
  if($op==='recover'){
  q('INSERT INTO @jobs(email,created) SELECT email,NOW() FROM @users WHERE email=?',$email);
- exit('Se houver cadastro, o link será enviado por e-mail.');
+ $_SESSION['loginNotice']='Se houver cadastro, o link será enviado por e-mail.';go();
  }
  if($op==='reset'){
  if(!q('UPDATE @users SET password=?,version=version+1,token=NULL WHERE token=? AND expires>NOW()',passwordNew(),hash('sha256',val('token')))->rowCount())fail('Link inválido ou expirado.');
@@ -125,22 +125,10 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  audit($op);go();
  }
 }
-echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=8"><script defer src="'.h($mount).'/assets/panel.js?v=9"></script>';
-if(isset($_GET['new'])||isset($_GET['edit']))echo '<script defer src="'.h($mount).'/assets/editor.js?v=7"></script>';
-echo '</head><body>';
-if(!$user){
- echo '<article class="login"><div class="brand">Publi <span>AI</span></div><small>Gestão de conteúdo</small><h1>'.($first?'Primeiro acesso':'Entrar').'</h1>';
- if(isset($_GET['reset'])){
- form('reset');field('','token','hidden',$_GET['reset']);field('Nova senha','password','password');submitForm('Redefinir senha');exit;
- }
- form($first?'setup':'login');
- if($first)field('Chave de instalação','key','password');
- field('E-mail','email','email');field('Senha','password','password');
- if(!$first)echo '<label class="check"><input type="checkbox" name="remember" checked> Manter acesso por 30 dias neste navegador</label>';
- submitForm($first?'Criar administrador':'Entrar');
- if(!$first){echo '<details><summary>Esqueci minha senha</summary>';form('recover');field('E-mail','email','email');submitForm('Enviar link');}
- exit;
-}
+echo '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel · '.h($name).'</title><link rel="stylesheet" href="'.h($mount).'/assets/site.css?v=3"><link rel="stylesheet" href="'.h($mount).'/assets/panel.css?v=9"><script defer src="'.h($mount).'/assets/panel.js?v=10"></script>';
+if($user&&(isset($_GET['new'])||isset($_GET['edit'])))echo '<script defer src="'.h($mount).'/assets/editor.js?v=7"></script>';
+echo $user?'</head><body>':'</head><body class="auth-screen">';
+if(!$user){require ROOT.'/app/login.php';exit;}
 require ROOT.'/app/sidebar.php';
 if($admin&&$page==='keywords'){require ROOT.'/app/keywords.php';require ROOT.'/app/radar.php';}
 $greeting=(int)date('G')<12?'Bom dia':((int)date('G')<18?'Boa tarde':'Boa noite');

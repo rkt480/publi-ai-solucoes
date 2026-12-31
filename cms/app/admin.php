@@ -9,10 +9,10 @@ header('Cache-Control: private, no-store');
 ini_set('session.use_strict_mode','1');
 session_name('PUBLI_CMS');
 session_start(['cookie_secure'=>true,'cookie_httponly'=>true,'cookie_samesite'=>'Lax']);
-if(time()-($_SESSION['at']??0)>1800)$_SESSION=[];
+require ROOT.'/app/remember.php';
+$user=browserUser();
 $_SESSION['at']=time();
 $csrf=$_SESSION['csrf']??=bin2hex(random_bytes(32));
-$user=q('SELECT * FROM @users WHERE id=? AND version=?',$_SESSION['id']??0,$_SESSION['v']??0)->fetch();
 $uid=$user['id']??null;
 $role=$user['role']??'';
 $admin=$role==='Administrador';
@@ -67,7 +67,9 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if($op==='login'){
  $u=q('SELECT * FROM @users WHERE email=?',$email)->fetch();
  if(!$u||!password_verify($_POST['password'],$u['password']))fail('E-mail ou senha inválidos.');
- session_regenerate_id(true);$_SESSION=['id'=>$uid=$u['id'],'v'=>$u['version'],'at'=>time()];audit('Entrada');go();
+ session_regenerate_id(true);$_SESSION=['id'=>$uid=$u['id'],'v'=>$u['version'],'at'=>time()];forgetBrowser();
+ if(isset($_POST['remember'])&&seoInstalled())rememberBrowser($u);
+ audit('Entrada');go();
  }
  if($op==='recover'){
  q('INSERT INTO @jobs(email,created) SELECT email,NOW() FROM @users WHERE email=?',$email);
@@ -109,9 +111,10 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   audit('Imagem no editor');header('Content-Type: application/json');exit(json_encode(['src'=>$mount.$src]));
  }
  if($publish&&in_array($op,['toggle','campaign'],true))campaignSave();
- if($op==='logout'){audit('Saída');session_destroy();go();}
+ if($op==='logout'){audit('Saída');forgetBrowser();session_destroy();go();}
  if($op==='password'&&password_verify($_POST['old'],$user['password'])){
  q('UPDATE @users SET password=?,version=version+1,token=NULL WHERE id=?',passwordNew(),$uid);
+ forgetBrowser();
  }elseif($admin&&$op==='add'&&in_array(val('role'),$roles,true)){
  q('INSERT INTO @users(email,password,role) VALUES(?,?,?)',$email,passwordNew(),val('role'));
  }elseif($admin&&$op==='name'){
@@ -132,7 +135,9 @@ if(!$user){
  }
  form($first?'setup':'login');
  if($first)field('Chave de instalação','key','password');
- field('E-mail','email','email');field('Senha','password','password');submitForm($first?'Criar administrador':'Entrar');
+ field('E-mail','email','email');field('Senha','password','password');
+ if(!$first)echo '<label class="check"><input type="checkbox" name="remember" checked> Manter acesso por 30 dias neste navegador</label>';
+ submitForm($first?'Criar administrador':'Entrar');
  if(!$first){echo '<details><summary>Esqueci minha senha</summary>';form('recover');field('E-mail','email','email');submitForm('Enviar link');}
  exit;
 }

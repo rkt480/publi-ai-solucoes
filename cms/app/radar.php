@@ -38,10 +38,10 @@ foreach($groups as $source=>$words){
  }
  if($buttons)echo '<fieldset class="seed-list"><legend>'.h($source).'</legend>'.$buttons.'</fieldset>';
 }
-echo '<h2>Nova pesquisa · Brasil / Português</h2><label>Outros temas (um por linha)<textarea rows="2" name="seed">'.h($custom).'</textarea></label>';
+echo '<h2>Nova pesquisa · Brasil / Português</h2><label>Outros temas (separe por vírgula, ponto e vírgula ou quebra de linha)<textarea rows="2" name="seed">'.h($custom).'</textarea></label>';
 echo '<label>Variações por tema<select name="limit">';
 foreach([25,50,100] as $n)echo '<option value="'.$n.'" data-price="'.(1200+12*($n+1)).'">Até '.$n.' por tema</option>';
-echo '</select></label><p id="dfsTotal" role="status"></p><p>Cada tema gera uma consulta. A tarifa pode mudar. Abrir o histórico é gratuito.</p>';
+echo '</select></label><input type="hidden" name="seedCount"><ul id="dfsPreview"></ul><p id="dfsTotal" role="status"></p><p>Cada tema gera uma consulta. A tarifa pode mudar. Abrir o histórico é gratuito.</p>';
 if($ready){
  echo '<label class="check"><input type="checkbox" name="confirmDfs" required> Autorizo as consultas pagas dos temas selecionados</label><noscript>Ative o JavaScript para conferir a estimativa.</noscript><button disabled>Pesquisar agora</button></form>';
 }else echo '<p>Para liberar a pesquisa, configure a integração em <a href="?page=dataforseo">Administração → DataForSEO</a>.</p></form>';

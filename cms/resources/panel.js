@@ -84,8 +84,15 @@ if(research){
  const {seed,limit,confirmDfs}=research.elements
  const total=document.querySelector('#dfsTotal'),submit=research.querySelector('button')
  function estimate(){
-  const words=[...new FormData(research).getAll('topics[]'),...seed.value.split(/\r?\n/)].map(w=>w.trim()).filter(Boolean)
-  const count=new Set(words.map(w=>w.replace(/[A-Z]/g,c=>c.toLowerCase()))).size
+  const words=[...new FormData(research).getAll('topics[]'),...seed.value.split(/[,;\r\n]+/)].map(w=>w.trim()).filter(Boolean)
+  const unique=new Map(words.map(w=>[w.replace(/[A-Z]/g,c=>c.toLowerCase()),w]))
+  const count=unique.size
+  research.elements.seedCount.value=count
+  document.querySelector('#dfsPreview').replaceChildren(...Array.from(unique.values()).slice(0,12).map(word=>{
+   const li=document.createElement('li')
+   li.textContent=word
+   return li
+  }))
   const cost=count*Number(limit.selectedOptions[0].dataset.price)/100000
   const warning=count>12?'Escolha até 12 temas.':words.some(w=>new TextEncoder().encode(w).length>200)?'Encurte os temas para até 200 bytes.':''
   total.textContent=warning||count+' '+(count===1?'tema':'temas')+' · Total estimado US$ '+cost.toFixed(5).replace('.',',')

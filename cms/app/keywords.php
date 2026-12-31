@@ -24,6 +24,7 @@ function radarPost(){
  if(!isset($_SESSION['dfsNonce'])||!hash_equals($_SESSION['dfsNonce'],val('nonce')))radarReturn('Pedido já enviado ou expirado. Abra o histórico antes de repetir.');
  unset($_SESSION['dfsNonce']);
  $seeds=radarSeeds($_POST['topics']??[],val('seed'));$limit=(int)val('limit');
+ if((int)val('seedCount')!==count($seeds))radarReturn('A quantidade de consultas mudou. Atualize a página e confira a estimativa antes de autorizar. Nenhuma consulta enviada.');
  if(!$seeds||count($seeds)>12||!in_array($limit,[25,50,100],true)||empty($cfg['auth'])||empty($cfg['sector'])||empty($_POST['confirmDfs']))radarReturn('Confira o perfil, o tema e a confirmação da consulta.');
  if(!function_exists('curl_init'))radarReturn('Ative cURL no PHP.');
  try{$auth=aiOpen($cfg['auth'],aiSecret());}catch(AiConfigIssue $e){radarReturn('Confira as credenciais da API e o arquivo privado de criptografia.');}
@@ -34,7 +35,7 @@ function radarPost(){
   curl_setopt_array($ch,[CURLOPT_USERPWD=>$auth,CURLOPT_HTTPAUTH=>CURLAUTH_BASIC,CURLOPT_POST=>true,CURLOPT_HTTPHEADER=>['Content-Type: application/json'],CURLOPT_POSTFIELDS=>json_encode([['keyword'=>$seed,'language_code'=>'pt','location_code'=>2076,'limit'=>$limit,'include_seed_keyword'=>true,'include_serp_info'=>true,'order_by'=>['keyword_info.search_volume,desc']]],JSON_THROW_ON_ERROR),CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>40,CURLOPT_CONNECTTIMEOUT=>8]);
   $handles[]=$ch;
  }
- $items=[];$cost=0;$failed=[];$blocked=0;$known=true;
+ $items=[];$cost=0;$failed=[];$blocked=0;$internal=0;$known=true;
  if(count($handles)>1){
   $multi=curl_multi_init();
   foreach($handles as $ch)curl_multi_add_handle($multi,$ch);
@@ -53,6 +54,7 @@ function radarPost(){
   $charge=$task['cost']??$reply['cost']??null;
   if(is_numeric($charge))$cost+=$charge;else $known=false;
   if($http!==200||!in_array($code,[20000,40102])||!isset($task['status_code'])){
+   if((int)$code===50000)$internal++;
    if((int)$code===40104)$blocked++;
    $failed[]=$seed." (HTTP $http, API $code)";continue;
   }
@@ -72,6 +74,7 @@ function radarPost(){
   }
  }
  if($blocked===count($seeds))radarReturn('O DataForSEO bloqueou a pesquisa até você confirmar o e-mail ou telefone da conta (40104). Conclua a verificação antes de pesquisar novamente.','',true,true);
+ if($internal===count($seeds))radarReturn('Erro interno do DataForSEO (50000). Não recebemos resultados. Confira o histórico de uso antes de tentar novamente. Nenhuma tentativa automática foi feita.');
  if(count($failed)===count($seeds))radarReturn('Pesquisa sem confirmação. '.implode(', ',$failed).'. Confira saldo e histórico do provedor antes de repetir.');
  $id=date('YmdHis').bin2hex(random_bytes(4));
  seoWrite('dfs-run:'.$id,['seed'=>implode(' · ',$seeds),'seeds'=>$seeds,'failed'=>$failed,'at'=>nowLocal(),'cost'=>$known?round($cost,6):null,'items'=>array_values($items)]);
@@ -117,7 +120,7 @@ function radarDiagnose($results,$cfg){
 function radarSeeds($topics,$extra){
  if(!is_array($topics))return [];
  $unique=[];
- foreach(array_merge($topics,preg_split('/\R/u',$extra)?:[]) as $word){
+ foreach(array_merge($topics,preg_split('/[,;\r\n]+/u',$extra)?:[]) as $word){
   if(!is_string($word)||strlen(trim($word))>200)return [];
   $word=trim($word);
   if($word!=='')$unique[strtolower($word)]=$word;

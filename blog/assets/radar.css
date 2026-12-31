@@ -1,0 +1,78 @@
+main.keywords:has(dialog){width:min(1160px,calc(100% - var(--rail) - 76px));padding-top:48px;overflow-wrap:anywhere}
+.kw-tabs,.kw-tools,.kw-pages,.kw-controls{display:flex;align-items:center;gap:16px}
+.kw-tabs{border-bottom:1px solid var(--line);margin:24px 0;gap:28px}
+.kw-tabs a{padding:10px 0;border-bottom:3px solid transparent;font-weight:550}
+.kw-tabs [aria-current]{border-color:var(--blue);color:#2458dd}
+#kw-new{position:absolute;right:0;top:57px}
+.kw-stats,.kw-grid{display:grid;gap:14px;grid-template-columns:repeat(4,1fr)}
+.kw-stats{margin:22px 0}
+.kw-stats div,.kw-box,.kw-record,.kw-empty{display:block;background:white;border:1px solid var(--line);border-radius:16px;padding:18px}
+.kw-record{margin:12px 0}
+.kw-stats strong{display:block;font-size:28px}
+.kw-stats div:nth-child(2){color:#087755}
+.kw-stats div:nth-child(3){color:#2458dd}
+.kw-stats div:nth-child(4){color:#94550a}
+.kw-box{padding:0;overflow:hidden}
+.kw-tools,.kw-pages{padding:14px 18px}
+.kw-tools :is(select,input){margin:0;min-width:0}
+.kw-tools select{width:auto}
+.kw-tools input{flex:1}
+.kw-grid{grid-template-columns:1fr 100px 52px 124px;align-items:center;text-align:left;width:100%;padding:16px 18px;border-radius:0;border-top:1px solid var(--line);color:var(--ink);background:white;font:500 14px/1.5 Inter,sans-serif}
+.kw-head{background:var(--paper);font-size:13px;color:var(--muted)}
+.kw-row:hover,.kw-row:has(+dialog[open]){background:#eaf1ff;color:#154acb;box-shadow:inset 4px 0 #346aff}
+.kw-pages{border-top:1px solid var(--line)}
+.kw-pages span,.kw-controls small{margin-right:auto}
+.kw-controls button,.kw-pages button,#research .kw-close,.kw-vary{background:var(--paper);color:var(--ink);padding:6px 12px;min-width:36px;min-height:36px;font-size:19px}
+.kw-vary{font-size:14px;margin-top:12px;width:100%;color:#2458dd}
+.kw-pages button:hover,.kw-controls button:hover,.kw-vary:hover{background:#e0ebff}
+body:has(.keywords dialog[open]){overflow:hidden}
+.keywords dialog{background:white;color:var(--ink);padding:28px;margin:auto;border:0;box-shadow:0 16px 60px #0b203d22;overflow:auto;overscroll-behavior:contain}
+#research{width:min(710px,94vw);max-height:90dvh;border-radius:22px}
+#research::backdrop{background:#0b203d66}
+#research .kw-close{float:right}
+#research h2{margin-top:0}
+#research form>button{width:100%}
+.keywords .kw-side{margin:0 0 0 auto;width:min(400px,36vw);height:100dvh;max-height:none;max-width:100%;border-left:1px solid var(--line)}
+.kw-side::backdrop{background:#0b203d09}
+.kw-controls{gap:6px}
+.kw-side h2{font-size:24px}
+.kw-side strong{color:#2458dd}
+.kw-side dl{display:grid;grid-template-columns:1fr auto;margin:20px 0}
+.kw-side :is(dt,dd){padding:12px 0;border-bottom:1px solid var(--line)}
+.kw-side dd{text-align:right;font-weight:600}
+.kw-warning{padding:16px;background:#fff6e7;color:#824412;border-radius:14px}
+.kw-warning a{text-decoration:underline}
+.kw-side .btn{width:100%}
+@media(min-width:1080px){
+ main.keywords:has(.kw-side[open]){width:min(1160px,calc(100% - var(--rail) - 450px));left:calc(var(--rail)/2 - 200px)}
+}
+@media(max-width:900px){
+ .kw-stats{grid-template-columns:1fr 1fr}
+ .kw-grid{grid-template-columns:1fr 80px 44px 100px}
+}
+@media(max-width:760px){
+ main.keywords:has(dialog){padding-top:76px;width:92%}
+ #kw-new{position:static;width:100%}
+ .kw-tabs{gap:16px;font-size:13px}
+ .kw-stats{gap:8px}
+ .kw-stats div{padding:12px}
+ .kw-tools{flex-wrap:wrap;gap:8px}
+ .kw-tools input{flex-basis:100%}
+ .kw-tools select{flex:1;width:0}
+ .kw-head{display:none}
+ .kw-row{grid-template-columns:1fr 1fr;gap:6px}
+ .kw-row span:first-child,.kw-row span:last-child{grid-column:1/-1;font-weight:650}
+ .kw-row span:nth-child(2):before{content:'Buscas/mês: '}
+ .kw-row span:nth-child(3):before{content:'Nota: '}
+ .keywords .kw-side{width:100vw;padding:20px}
+ #research{padding:18px}
+}
+@media(min-width:761px) and (max-width:1350px){
+ body:has(.kw-side[open]) #sidebar{display:none}
+ main.keywords:has(.kw-side[open]){width:calc(100% - min(400px,36vw) - 36px);left:max(-200px,-18vw)}
+}
+@media(min-width:761px) and (max-width:960px){
+ .kw-grid{grid-template-columns:1fr 84px 38px 95px;gap:6px;padding:12px;font-size:13px}
+ .kw-tools{gap:6px;padding:12px}
+ .kw-tools select{max-width:30%}
+}

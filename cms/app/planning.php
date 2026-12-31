@@ -211,8 +211,11 @@ function planRisk($word,$title,$intent,$catalog,$skip=0){
 }
 function planWarning($word,$title,$intent,$catalog,$skip=0){
  $hits=planRisk($word,$title,$intent,$catalog,$skip);
+ planRenderWarning($hits,$catalog);
+}
+function planRenderWarning($hits,$catalog){
  $high=($hits[0][0]??0)===2;
- echo '<div class="overlap-check"><b>Canibalização · '.(!$hits?'sem coincidência detectada':($high?'risco alto':'revisar intenção')).'</b>';
+ echo '<div class="overlap-check" data-level="'.($hits[0][0]??0).'"><b>Canibalização · '.(!$hits?'sem coincidência detectada':($high?'risco alto':'revisar intenção')).'</b>';
  foreach(array_slice($hits,0,3) as [,$id,$why]){
   $p=$catalog[$id];
   echo '<p><a href="?edit='.(int)$id.'">'.h($p['title']).'</a> ('.h($p['status']).')<br>'.h($why).'</p>';

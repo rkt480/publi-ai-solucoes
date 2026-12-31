@@ -63,3 +63,34 @@
     }
   })
 })()
+
+;(() => {
+  const bank = document.querySelector('#bank')
+  if (!bank) return
+  const search = bank.querySelector('#bank-search')
+  const cards = [...bank.querySelectorAll('.plan-card')]
+  const clean = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()
+  const titles = cards.map(card => clean([...card.querySelectorAll('.bank-topic b, article strong, details summary')].map(el => el.textContent).join(' ')))
+  search.parentElement.hidden = false
+  function filter() {
+    const query = clean(search.value)
+    let total = 0
+    cards.forEach((card,i) => {
+      card.hidden = !titles[i].includes(query)
+      if (!card.hidden) total++
+    })
+    bank.querySelector('#bank-count').textContent = !cards.length ? '' : !total ? 'Nenhum tema encontrado.' : total===1 ? '1 tema' : total+' temas'
+  }
+  search.oninput = filter
+  filter()
+  function reveal() {
+    const card = cards.find(el => '#'+el.id === location.hash)
+    if (!card) return
+    search.value = ''
+    filter()
+    card.open = true
+    card.scrollIntoView({block:'start'})
+  }
+  window.addEventListener('hashchange',reveal)
+  reveal()
+})()

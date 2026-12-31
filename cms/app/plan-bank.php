@@ -1,10 +1,10 @@
 <?php
 $stages=['Identificada','Planejada','Em produção','Agendada','Publicada','Encerrada','Inativa','Lixeira'];
 $filter=in_array($_GET['stage']??'',$stages,true)?$_GET['stage']:'';
-echo '<h2>Banco de pautas</h2><form method="get"><input type="hidden" name="page" value="keywords"><input type="hidden" name="bank" value="1"><label>Etapa<select name="stage"><option value="">Todas</option>';
+echo '<section id="bank"><h2>Banco de pautas</h2><p>Abra um tema para revisar artigos, comparar abordagens ou gerar novas pautas.</p><form class="bank-tools" method="get"><label hidden>Buscar<input type="search" placeholder="Palavra-chave ou título" id="bank-search" name="term" value="'.h(is_string($_GET['term']??null)?$_GET['term']:'').'"></label><input type="hidden" name="page" value="keywords"><input type="hidden" name="bank" value="1"><label>Etapa<select name="stage"><option value="">Todas as etapas</option>';
 foreach($stages as $stage)echo '<option '.($filter===$stage?'selected':'').'>'.$stage.'</option>';
-echo '</select></label><button>Filtrar</button></form>';
-echo '<details><summary>Como avaliar a canibalização</summary><p>Comparamos termos principais, títulos e palavras da intenção com títulos e resumos dos artigos. Rascunhos e agendados ajudam a prevenir sobreposição. O alerta é uma estimativa editorial. Para investigar concorrência real, confira no Search Console as páginas que recebem impressões para a mesma consulta.</p></details>';
+echo '</select></label><button>Filtrar</button></form><p id="bank-count" role="status"></p>';
+echo '<details class="bank-help"><summary>Como interpretar os alertas</summary><p>O resumo mostra o maior risco entre os artigos analisados de cada tema. “Sem análise” indica que não há artigo ativo para comparar. Comparamos termos principais, títulos e palavras da intenção com títulos e resumos dos artigos. Rascunhos e agendados ajudam a prevenir sobreposição. O alerta é uma estimativa editorial. Para investigar concorrência real, confira no Search Console as páginas que recebem impressões para a mesma consulta.</p></details>';
 $catalog=[];
 foreach(q("SELECT p.id,p.title,p.slug,p.status,p.summary,s.payload FROM @posts p LEFT JOIN @seo s ON s.slot=CONCAT('post:',p.id) WHERE p.kind='artigo'") as $article){
  $article['focus']=json_decode($article['payload']??'{}',true)['focus']??'';
@@ -30,19 +30,32 @@ foreach(q("SELECT slot,payload FROM @seo WHERE slot LIKE 'plan:%' ORDER BY JSON_
  if($filter&&!in_array($filter,$stagesHere,true))continue;
  $stage=implode(' · ',$stagesHere);
  $count++;$item=$plan['item'];
- echo '<section class="plan-card" id="plan-'.$key.'"><small>'.$stage.'</small><h2>'.h($item['word']).'</h2><p>'.h($item['volume']??'—').' buscas/mês · Dificuldade '.h($item['kd']??'—').' · <a href="?page=keywords&run='.h($plan['run']).'">Pesquisa de '.h($plan['date']).'</a></p>';
+ $checks=[];
+ $risk=-1;
+ foreach($linked as $article){
+  if(in_array($article['status'],['inativo','encerrado','lixeira'],true))continue;
+  $hits=planRisk($article['focus']?:$item['word'],$article['title'],$article['intent']??$article['summary'],$catalog,$article['id']);
+  $checks[$article['id']]=$hits;
+  $risk=max($risk,$hits[0][0]??0);
+ }
+ $available=count(array_diff_key($plan['ideas'],$used));
+ $status=[-1=>'Sem análise',0=>'Sem conflito detectado',1=>'Revisar intenção',2=>'Risco alto'][$risk];
+ echo '<details class="plan-card" id="plan-'.h($key).'"><summary><span class="bank-topic"><b>'.h($item['word']).'</b><span>'.count($linked).' '.(count($linked)===1?'artigo':'artigos').' · '.$available.' '.($available===1?'pauta disponível':'pautas disponíveis').'</span></span><span class="bank-stage">'.h($stage).'</span><span class="bank-risk" data-level="'.$risk.'">'.$status.'</span></summary>';
+ echo '<div class="bank-meta"><span>Buscas/mês <b>'.h($item['volume']??'—').'</b></span><span>Dificuldade <b>'.h($item['kd']??'—').'</b></span><a href="?page=keywords&amp;run='.h($plan['run']).'">Pesquisa de '.h($plan['date']).' ↗</a></div>';
  if($linked){
-  echo '<h3>Artigos relacionados ('.count($linked).')</h3>';
+  echo '<details class="bank-posts" '.($risk>0?'open':'').'><summary>Artigos e canibalização ('.count($linked).')</summary>';
   foreach($linked as $article){
    $postId=(int)$article['id'];
-   echo '<p><strong>'.h($article['title']).'</strong> · '.h($article['status']).'</p>';
-   if($article['status']==='lixeira'){echo '<a href="?page=posts&trash=1">Ver na lixeira</a>';continue;}
+   echo '<article><p><strong>'.h($article['title']).'</strong> · '.h($article['status']).'</p>';
+   if($article['status']==='lixeira'){echo '<a href="?page=posts&trash=1">Ver na lixeira</a></article>';continue;}
    echo '<a class="btn" href="?edit='.$postId.'">Editar artigo</a> ';
    if($article['status']==='publicado')echo '<a href="'.h($mount.'/p/'.$article['slug']).'" target="_blank" rel="noopener">Ver no blog ↗</a>';
-   if(!in_array($article['status'],['inativo','encerrado'],true))planWarning($article['focus']?:$item['word'],$article['title'],$article['intent']??$article['summary'],$catalog,$postId);
+   if(isset($checks[$postId]))planRenderWarning($checks[$postId],$catalog);
+   echo '</article>';
   }
-  echo '<h3>Abordagens do tema</h3>';
+  echo '</details>';
  }
+ echo '<h3>Abordagens do tema</h3>';
  if(!$plan['ideas']&&!$used)planActions($key);
  else{
   if($plan['ideas']){
@@ -51,9 +64,9 @@ foreach(q("SELECT slot,payload FROM @seo WHERE slot LIKE 'plan:%' ORDER BY JSON_
   $older=array_slice($plan['ideas'],0,$start,true);
   $latest=array_slice($plan['ideas'],$start,null,true);
   foreach($latest+array_reverse($older,true) as $index=>$idea){
-   if($index===$start-1)echo '<details '.(($plan['choice']??$start)<$start?'open':'').'><summary>Abordagens anteriores ('.$start.')</summary>';
+   if($index===$start-1)echo '<details '.(!$used&&($plan['choice']??$start)<$start?'open':'').'><summary>Abordagens anteriores ('.$start.')</summary>';
    $chosen=!$used&&($plan['choice']??null)===$index;
-   echo '<details '.($chosen||(!isset($plan['choice'])&&$index===$start)?'open':'').'><summary>'.(isset($used[$index])?'Usada · ':($chosen?'Selecionada · ':'')).h($idea['title']).'</summary><p><b>Intenção</b> · '.h($idea['intent']).'</p><p><b>Oportunidade</b> · '.h($idea['gap']).'</p><p><b>Secundárias sugeridas</b> · '.h(implode(', ',$idea['secondary'])).'</p><ul>';
+   echo '<details '.($chosen?'open':'').'><summary>'.(isset($used[$index])?'Usada · ':($chosen?'Selecionada · ':'')).h($idea['title']).'</summary><p><b>Intenção</b> · '.h($idea['intent']).'</p><p><b>Oportunidade</b> · '.h($idea['gap']).'</p><p><b>Secundárias sugeridas</b> · '.h(implode(', ',$idea['secondary'])).'</p><ul>';
    foreach($idea['outline'] as $heading)echo '<li>'.h($heading).'</li>';
    echo '</ul>';
    foreach(planLinks($idea) as $link)echo '<p>Link interno · <a target="_blank" rel="noopener" href="'.h($mount.'/p/'.$link['slug']).'">'.h($link['title']).'</a></p>';
@@ -77,6 +90,7 @@ foreach(q("SELECT slot,payload FROM @seo WHERE slot LIKE 'plan:%' ORDER BY JSON_
   <div class="plan-actions"><button name="action" value="generate">Gerar 3 novas pautas com IA</button></div></form>';
   if(!$used&&isset($plan['choice']))echo '<a class="btn" href="?new&plan='.$key.'&idea='.(int)$plan['choice'].'">Criar artigo</a>';
  }
- echo '</section>';
+ echo '</details>';
 }
 if(!$count)echo '<p>Nenhuma pauta nesta etapa. <a href="?page=keywords">Ver pesquisas e escolher uma palavra-chave</a>.</p>';
+echo '</section>';
